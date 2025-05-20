@@ -1,0 +1,32 @@
+{% extends "emails/base_email.html" %}
+
+{% block title %}Your HireToTheMoon Account Has Been Temporarily Locked{% endblock %}
+
+{% block header %}Account Security Alert{% endblock %}
+
+{% block content %}
+<p>We've detected multiple unsuccessful login attempts to your HireToTheMoon account, and as a security precaution, we've temporarily locked your account.</p>
+
+<div class="info-box">
+    <p><strong>Account:</strong> {{ email }}</p>
+    <p><strong>Locked at:</strong> {{ locked_time }}</p>
+    <p><strong>Automatic unlock:</strong> {{ unlock_time }} ({{ minutes_remaining }} minutes from now)</p>
+</div>
+
+<p>Don't worry, your account will be automatically unlocked after {{ minutes_remaining }} minutes. However, if you need immediate access, you can reset your password using the button below:</p>
+
+<a href="{{ reset_url }}" class="action-button">Reset Your Password</a>
+
+<div class="security-notice">
+    <strong>Security Notice:</strong> If you did not attempt to log in to your account, we recommend changing your password immediately as someone may be trying to access your account.
+</div>
+
+<p>For additional security, we recommend:</p>
+<ul>
+    <li>Use a strong, unique password that you don't use elsewhere</li>
+    <li>Check your account for any suspicious activity after regaining access</li>
+    <li>Consider enabling additional security measures when available</li>
+</ul>
+
+<p>If you need any assistance, please contact our support team at support@hiretothemoon.com.</p>
+{% endblock %}

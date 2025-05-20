@@ -1,0 +1,21 @@
+#!/bin/bash
+# Monthly credit reset job
+# To be executed once a month via cron
+
+# Navigate to project directory
+cd "$(dirname "$0")/.."
+
+# Set environment variables if needed
+source .env
+
+# Activate virtual environment if using one
+# source .venv/bin/activate
+
+# Execute the reset command
+python manage.py reset_monthly_credits
+
+# Process any expired reservations
+python manage.py process_expired_reservations
+
+# Exit with the status of the last command
+exit $?

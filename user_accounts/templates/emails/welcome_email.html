@@ -1,0 +1,33 @@
+{% extends "emails/base_email.html" %}
+
+{% block title %}Welcome to Hire to the Moon!{% endblock %}
+
+{% block header %}Welcome Aboard{% endblock %}
+
+{% block content %}
+<div style="text-align: left; padding: 20px 0;">
+    <p>Hello {{ user.first_name|default:"there" }},</p>
+    
+    <p>Thank you for verifying your email address and completing your registration with Hire to the Moon! Your account is now fully activated and ready to use.</p>
+    
+    <div class="info-notice">
+        <p><strong>Getting Started:</strong></p>
+        <ul>
+            <li>Complete your profile to improve your hiring opportunities</li>
+            <li>Browse available opportunities on your dashboard</li>
+            <li>Set up your notification preferences in account settings</li>
+        </ul>
+    </div>
+    
+    <p style="text-align: center; padding: 20px 0;">
+        <a href="{{ dashboard_url }}" class="action-button">Go to My Dashboard</a>
+    </p>
+    
+    <p>We're excited to have you join our platform! Our mission is to connect talented professionals with opportunities that match their skills and aspirations.</p>
+    
+    <p>If you have any questions or need assistance, our support team is always ready to help.</p>
+    
+    <p>Welcome aboard,<br>
+    The Hire to the Moon Team</p>
+</div>
+{% endblock %}

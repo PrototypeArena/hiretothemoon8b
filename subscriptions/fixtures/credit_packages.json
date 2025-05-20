@@ -1,0 +1,50 @@
+[
+  {
+    "model": "subscriptions.creditpackage",
+    "pk": "5e9c7d8b-6a5f-4e3d-b2c1-a9f8b7c6d5e4",
+    "fields": {
+      "name": "Small Credit Package",
+      "description": "Add 10 additional credits to your account. Credits never expire and are used after your monthly subscription credits.",
+      "credits": 10,
+      "price": "9.99",
+      "currency": "USD",
+      "stripe_product_id": "prod_SKtqMrxqleAu7i",
+      "stripe_price_id": "price_1RQE34A08iqoQRiBd91Uw7ZZ",
+      "is_active": true,
+      "created_at": "2025-05-19T12:00:00Z",
+      "updated_at": "2025-05-19T12:00:00Z"
+    }
+  },
+  {
+    "model": "subscriptions.creditpackage",
+    "pk": "8d6c5b4a-3f2e-1d9c-8b7a-6e5d4c3b2a1f",
+    "fields": {
+      "name": "Medium Credit Package",
+      "description": "Add 25 additional credits to your account. Credits never expire and are used after your monthly subscription credits. Best value for regular users.",
+      "credits": 25,
+      "price": "22.99",
+      "currency": "USD",
+      "stripe_product_id": "prod_SKttItxjehaRRA",
+      "stripe_price_id": "price_1RQE5cA08iqoQRiBnstjXelC",
+      "is_active": true,
+      "created_at": "2025-05-19T12:00:00Z",
+      "updated_at": "2025-05-19T12:00:00Z"
+    }
+  },
+  {
+    "model": "subscriptions.creditpackage",
+    "pk": "3b2a1f9e-8d7c-6b5a-4e3d-2c1b0a9f8d7c",
+    "fields": {
+      "name": "Large Credit Package",
+      "description": "Add 50 additional credits to your account. Credits never expire and are used after your monthly subscription credits. Our best value for power users.",
+      "credits": 50,
+      "price": "39.99",
+      "currency": "USD",
+      "stripe_product_id": "prod_SKtwYbF15wf7UY",
+      "stripe_price_id": "price_1RQE8DA08iqoQRiBoB8h4toE",
+      "is_active": true,
+      "created_at": "2025-05-19T12:00:00Z",
+      "updated_at": "2025-05-19T12:00:00Z"
+    }
+  }
+]
