@@ -1,0 +1,63 @@
+%%{init: {'theme':'base', 'themeVariables': { 'primaryColor':'#2B6CB0', 'primaryBorderColor':'#1E4C80', 'primaryTextColor':'#FFF', 'lineColor':'#5D9ECF', 'secondaryColor':'#E8F2FF', 'tertiaryColor':'#FFF5E6', 'background':'#FFFFFF', 'mainBkg':'#2B6CB0', 'secondBkg':'#E8F2FF', 'tertiaryBkg':'#FFF5E6'}}}%%
+
+flowchart TB
+    subgraph User["👤 User Interface"]
+        A["📄 Resume PDF<br/>+<br/>📝 Job Description Text"]
+    end
+    
+    subgraph API["🌐 Backend API"]
+        A --> B["✅ Validate Input<br/>• Check file size<br/>• Verify PDF format<br/>• Validate JD length"]
+        B --> C{"💳 Check Credits"}
+        C -->|"❌ Insufficient"| D["Return Error"]
+        C -->|"✅ Sufficient"| E["🔒 Reserve Credits"]
+    end
+    
+    subgraph Storage["💾 Data Storage"]
+        E --> F["📊 Create Analysis Request<br/>• Status: 'pending'<br/>• Store PDF file<br/>• Save JD text"]
+        F --> G["🗄️ Database Records<br/>• AnalysisRequest<br/>• AnalysisResult(s)"]
+    end
+    
+    subgraph Processing["⚙️ Processing Layer"]
+        G --> H{"🔌 Redis Available?"}
+        H -->|"✅ Yes"| I["📨 Queue Celery Task<br/>• Async processing<br/>• Task ID tracked"]
+        H -->|"❌ No"| J["🔄 Sync Processing<br/>• Immediate execution<br/>• Blocking operation"]
+    end
+    
+    subgraph PromptSystem["📚 Prompt System"]
+        I --> K["📁 Load Prompt File"]
+        J --> K
+        K --> L["🔍 Filesystem Path:<br/>/db_info/{perspective}_{level}_analysis_prompts/<br/>{perspective}_{component}_prompt.py"]
+        L --> M["📜 Extract Prompt Template<br/>• Detailed instructions<br/>• Response format<br/>• Evaluation criteria"]
+    end
+    
+    subgraph GeminiPrep["🎯 Gemini Preparation"]
+        M --> N["🔗 Combine Data:<br/>1. Prompt Template<br/>2. Resume Content<br/>3. Job Description"]
+        N --> O["📐 Add JSON Schema<br/>• Define expected structure<br/>• Set response format<br/>• Specify field types"]
+    end
+    
+    subgraph GeminiAPI["🤖 Gemini AI Processing"]
+        O --> P["🚀 API Call to Gemini<br/>• Model: gemini-1.5-flash<br/>• Temperature: 0.1<br/>• Structured output mode"]
+        P --> Q["🧠 AI Analysis<br/>• Pattern matching<br/>• Strength identification<br/>• Gap analysis<br/>• Score calculation"]
+        Q --> R["📊 JSON Response<br/>• Structured data<br/>• Match scores<br/>• Recommendations<br/>• Interview questions"]
+    end
+    
+    subgraph ResultProcessing["✅ Result Processing"]
+        R --> S["🔍 Validate Response<br/>• Check JSON structure<br/>• Verify required fields<br/>• Validate data types"]
+        S --> T["💾 Save to Database<br/>• Update AnalysisResult<br/>• Set status: 'completed'<br/>• Store scores & data"]
+        T --> U["💰 Consume Credits<br/>• Deduct from balance<br/>• Update transaction log"]
+    end
+    
+    subgraph FrontendUpdate["🖥️ Frontend Updates"]
+        U --> V["🔄 Polling Endpoint<br/>/api/v1/analysis/request/{id}/"]
+        V --> W["📈 Display Results<br/>• Show analysis scores<br/>• Display recommendations<br/>• Present insights"]
+    end
+    
+    style User fill:#E8F2FF,stroke:#2B6CB0,stroke-width:2px
+    style API fill:#FFF5E6,stroke:#2B6CB0,stroke-width:2px
+    style Storage fill:#E8F2FF,stroke:#2B6CB0,stroke-width:2px
+    style Processing fill:#FFF5E6,stroke:#2B6CB0,stroke-width:2px
+    style PromptSystem fill:#E8F2FF,stroke:#2B6CB0,stroke-width:2px
+    style GeminiPrep fill:#FFF5E6,stroke:#2B6CB0,stroke-width:2px
+    style GeminiAPI fill:#E8F2FF,stroke:#2B6CB0,stroke-width:2px
+    style ResultProcessing fill:#FFF5E6,stroke:#2B6CB0,stroke-width:2px
+    style FrontendUpdate fill:#E8F2FF,stroke:#2B6CB0,stroke-width:2px

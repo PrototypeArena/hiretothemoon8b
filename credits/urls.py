@@ -9,12 +9,14 @@ from .api import (
     CreditPurchaseView,
     ActiveReservationsView
 )
+from .api_compat import LegacyCreditBalanceView
 
 app_name = 'credits'
 
 urlpatterns = [
     # Balance endpoint
-    path('balance/', CreditBalanceView.as_view(), name='credit-balance'),
+    path('balance/', LegacyCreditBalanceView.as_view(), name='credit-balance'),
+    path('balance-v2/', CreditBalanceView.as_view(), name='credit-balance-v2'),
     
     # History endpoint
     path('history/', CreditHistoryView.as_view(), name='credit-history'),

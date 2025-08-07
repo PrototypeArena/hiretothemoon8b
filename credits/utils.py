@@ -86,7 +86,7 @@ def get_credit_usage_stats(user, period_start=None, period_end=None):
         user=user,
         created_at__gte=period_start,
         created_at__lte=period_end,
-        status__in=['completed', 'pending']
+        status__in=['completed', 'active']
     ):
         analysis_type = reservation.analysis_type
         if analysis_type not in analysis_breakdown:
@@ -185,7 +185,7 @@ def batch_process_expired_reservations(batch_size=50):
     
     now = timezone.now()
     expired_reservations = CreditReservation.objects.filter(
-        status='pending',
+        status='active',
         expires_at__lt=now
     ).select_related('user').order_by('expires_at')[:batch_size]
     

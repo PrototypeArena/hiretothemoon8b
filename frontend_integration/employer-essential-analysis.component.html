@@ -1,0 +1,352 @@
+<!-- Analysis Header -->
+<div class="analysis-header">
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+      <h2 class="h3 mb-1">Employer Essential Analysis</h2>
+      <div class="d-flex align-items-center gap-3">
+        <span class="text-muted">Analysis ID: {{ analysisId }}</span>
+        <span class="badge" 
+              [ngClass]="isAnalysisLoading() ? 'badge-warning' : 'badge-success'">
+          {{ getProgressStatus() }}
+        </span>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-outline-secondary me-2" 
+              (click)="goBackToList()"
+              type="button">
+        <i class="fas fa-arrow-left me-1"></i>
+        Back to List
+      </button>
+      <button class="btn btn-outline-primary me-2" 
+              (click)="refreshAnalysis()"
+              [disabled]="isAnalysisLoading()"
+              type="button">
+        <i class="fas fa-sync-alt me-1" 
+           [class.fa-spin]="isAnalysisLoading()"></i>
+        Refresh
+      </button>
+      <button class="btn btn-primary" 
+              (click)="startNewAnalysis()"
+              type="button">
+        <i class="fas fa-plus me-1"></i>
+        New Analysis
+      </button>
+    </div>
+  </div>
+
+  <!-- Progress Bar (shown during processing) -->
+  <div *ngIf="isAnalysisLoading()" class="mb-4">
+    <div class="progress" style="height: 8px;">
+      <div class="progress-bar progress-bar-striped progress-bar-animated" 
+           role="progressbar" 
+           [style.width.%]="getProgressPercentage()"
+           [attr.aria-valuenow]="getProgressPercentage()" 
+           aria-valuemin="0" 
+           aria-valuemax="100">
+      </div>
+    </div>
+    <small class="text-muted">{{ getProgressPercentage() }}% complete</small>
+  </div>
+</div>
+
+<!-- Loading State -->
+<div *ngIf="loadingState.loading && !analysisData" class="text-center py-5">
+  <div class="spinner-border text-primary mb-3" role="status">
+    <span class="visually-hidden">Loading...</span>
+  </div>
+  <p class="text-muted">Loading analysis data...</p>
+</div>
+
+<!-- Error State -->
+<div *ngIf="loadingState.error" class="alert alert-danger" role="alert">
+  <i class="fas fa-exclamation-triangle me-2"></i>
+  <strong>Error:</strong> {{ loadingState.error }}
+  <button *ngIf="analysisId" 
+          class="btn btn-sm btn-outline-danger ms-3" 
+          (click)="refreshAnalysis()">
+    Try Again
+  </button>
+</div>
+
+<!-- No Data State -->
+<div *ngIf="!isAnalysisLoading() && !loadingState.error && !hasDataToDisplay()" 
+     class="text-center py-5">
+  <i class="fas fa-inbox fa-3x text-muted mb-3"></i>
+  <h4 class="text-muted">No Analysis Data Available</h4>
+  <p class="text-muted">
+    The analysis may still be processing or may have encountered an error.
+    Please check back later or contact support if the issue persists.
+  </p>
+  <button class="btn btn-primary" (click)="refreshAnalysis()">
+    <i class="fas fa-sync-alt me-1"></i>
+    Check Again
+  </button>
+</div>
+
+<!-- Analysis Results -->
+<div *ngIf="hasDataToDisplay() && !loadingState.loading" class="analysis-results">
+  
+  <!-- Employer Profile Section -->
+  <div *ngIf="employerProfile" class="card mb-4">
+    <div class="card-header">
+      <h5 class="card-title mb-0">
+        <i class="fas fa-building me-2"></i>
+        Employer Profile Analysis
+      </h5>
+    </div>
+    <div class="card-body">
+      <div class="row">
+        <!-- Profile Overview -->
+        <div class="col-lg-6">
+          <div class="profile-overview">
+            <div class="score-display text-center mb-4">
+              <div class="score-circle">
+                <span class="score-number">{{ employerProfile.overallScore }}</span>
+                <span class="score-max">/100</span>
+              </div>
+              <p class="text-muted mt-2">Overall Profile Score</p>
+            </div>
+            
+            <div class="profile-details">
+              <div class="detail-item mb-3">
+                <label class="detail-label">Company Size:</label>
+                <span class="detail-value">{{ employerProfile.companySize }}</span>
+              </div>
+              <div class="detail-item mb-3">
+                <label class="detail-label">Industry:</label>
+                <span class="detail-value">{{ employerProfile.industry }}</span>
+              </div>
+              <div class="detail-item mb-3">
+                <label class="detail-label">Company Culture:</label>
+                <span class="detail-value">{{ employerProfile.companyCulture }}</span>
+              </div>
+              <div class="detail-item mb-3">
+                <label class="detail-label">Leadership Style:</label>
+                <span class="detail-value">{{ employerProfile.leadershipStyle }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <!-- Profile Chart -->
+        <div class="col-lg-6">
+          <div class="chart-container" style="height: 300px;">
+            <!-- Chart would be implemented with a chart library -->
+            <div class="text-center text-muted py-5">
+              <i class="fas fa-chart-radar fa-2x mb-3"></i>
+              <p>Profile Visualization Chart<br><small>(Chart.js integration required)</small></p>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- Profile Summary -->
+      <div class="mt-4">
+        <h6>Analysis Summary</h6>
+        <p class="text-muted">{{ employerProfile.summary }}</p>
+      </div>
+      
+      <!-- Detailed Analysis -->
+      <div class="mt-4">
+        <div class="row">
+          <div class="col-md-4">
+            <h6>Strengths</h6>
+            <ul class="list-unstyled">
+              <li *ngFor="let strength of employerProfile.detailedAnalysis.strengths" 
+                  class="mb-2">
+                <i class="fas fa-check-circle text-success me-2"></i>
+                {{ strength }}
+              </li>
+            </ul>
+          </div>
+          <div class="col-md-4">
+            <h6>Areas for Improvement</h6>
+            <ul class="list-unstyled">
+              <li *ngFor="let area of employerProfile.detailedAnalysis.areas_for_improvement" 
+                  class="mb-2">
+                <i class="fas fa-exclamation-circle text-warning me-2"></i>
+                {{ area }}
+              </li>
+            </ul>
+          </div>
+          <div class="col-md-4">
+            <h6>Recommendations</h6>
+            <ul class="list-unstyled">
+              <li *ngFor="let rec of employerProfile.detailedAnalysis.recommendations" 
+                  class="mb-2">
+                <i class="fas fa-lightbulb text-info me-2"></i>
+                {{ rec }}
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Skills Assessment Section -->
+  <div *ngIf="skillsAssessment" class="card mb-4">
+    <div class="card-header">
+      <h5 class="card-title mb-0">
+        <i class="fas fa-cogs me-2"></i>
+        Skills Assessment
+      </h5>
+    </div>
+    <div class="card-body">
+      <div class="row">
+        <!-- Skills Overview -->
+        <div class="col-lg-6">
+          <div class="skills-overview">
+            <div class="score-display text-center mb-4">
+              <div class="score-circle">
+                <span class="score-number">{{ skillsAssessment.overallScore }}</span>
+                <span class="score-max">/100</span>
+              </div>
+              <p class="text-muted mt-2">Overall Skills Score</p>
+            </div>
+            
+            <div class="skills-summary mb-4">
+              <h6>Assessment Summary</h6>
+              <p class="text-muted">{{ skillsAssessment.summary }}</p>
+            </div>
+          </div>
+        </div>
+        
+        <!-- Skills Chart -->
+        <div class="col-lg-6">
+          <div class="chart-container" style="height: 300px;">
+            <!-- Chart would be implemented with a chart library -->
+            <div class="text-center text-muted py-5">
+              <i class="fas fa-chart-bar fa-2x mb-3"></i>
+              <p>Skills Chart<br><small>(Chart.js integration required)</small></p>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- Technical Skills -->
+      <div class="mt-4">
+        <h6>Technical Skills</h6>
+        <div class="skills-grid">
+          <div *ngFor="let skill of skillsAssessment.technicalSkills" 
+               class="skill-item mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <span class="skill-name">{{ skill.skill }}</span>
+              <div class="skill-badges">
+                <span class="badge me-1" 
+                      [ngClass]="getSkillLevelClass(skill.level)">
+                  {{ skill.level }}
+                </span>
+                <span class="badge" 
+                      [ngClass]="getImportanceClass(skill.importance)">
+                  {{ skill.importance }}
+                </span>
+              </div>
+            </div>
+            <div class="progress" style="height: 6px;">
+              <div class="progress-bar" 
+                   role="progressbar" 
+                   [style.width.%]="skill.score"
+                   [attr.aria-valuenow]="skill.score" 
+                   aria-valuemin="0" 
+                   aria-valuemax="100">
+              </div>
+            </div>
+            <small class="text-muted">{{ skill.score }}%</small>
+          </div>
+        </div>
+      </div>
+      
+      <!-- Soft Skills -->
+      <div class="mt-4">
+        <h6>Soft Skills</h6>
+        <div class="skills-grid">
+          <div *ngFor="let skill of skillsAssessment.softSkills" 
+               class="skill-item mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <span class="skill-name">{{ skill.skill }}</span>
+              <div class="skill-badges">
+                <span class="badge me-1" 
+                      [ngClass]="getSkillLevelClass(skill.level)">
+                  {{ skill.level }}
+                </span>
+                <span class="badge" 
+                      [ngClass]="getImportanceClass(skill.importance)">
+                  {{ skill.importance }}
+                </span>
+              </div>
+            </div>
+            <div class="progress" style="height: 6px;">
+              <div class="progress-bar" 
+                   role="progressbar" 
+                   [style.width.%]="skill.score"
+                   [attr.aria-valuenow]="skill.score" 
+                   aria-valuemin="0" 
+                   aria-valuemax="100">
+              </div>
+            </div>
+            <small class="text-muted">{{ skill.score }}%</small>
+          </div>
+        </div>
+      </div>
+      
+      <!-- Skills Analysis Details -->
+      <div class="mt-4">
+        <div class="row">
+          <div class="col-md-4">
+            <h6>Key Strengths</h6>
+            <ul class="list-unstyled">
+              <li *ngFor="let strength of skillsAssessment.detailedAnalysis.strengths" 
+                  class="mb-2">
+                <i class="fas fa-check-circle text-success me-2"></i>
+                {{ strength }}
+              </li>
+            </ul>
+          </div>
+          <div class="col-md-4">
+            <h6>Skill Gaps</h6>
+            <ul class="list-unstyled">
+              <li *ngFor="let gap of skillsAssessment.detailedAnalysis.gaps" 
+                  class="mb-2">
+                <i class="fas fa-minus-circle text-warning me-2"></i>
+                {{ gap }}
+              </li>
+            </ul>
+          </div>
+          <div class="col-md-4">
+            <h6>Recommendations</h6>
+            <ul class="list-unstyled">
+              <li *ngFor="let rec of skillsAssessment.detailedAnalysis.recommendations" 
+                  class="mb-2">
+                <i class="fas fa-lightbulb text-info me-2"></i>
+                {{ rec }}
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Debug Panel (for development) -->
+<div *ngIf="showRawData && analysisData" class="card mt-4">
+  <div class="card-header">
+    <h6 class="card-title mb-0">
+      <i class="fas fa-code me-2"></i>
+      Raw Analysis Data (Debug)
+    </h6>
+  </div>
+  <div class="card-body">
+    <pre class="bg-light p-3 small">{{ analysisData | json }}</pre>
+  </div>
+</div>
+
+<!-- Debug Toggle (for development) -->
+<div class="text-center mt-4" *ngIf="analysisData">
+  <button class="btn btn-sm btn-outline-secondary" 
+          (click)="toggleRawDataView()">
+    {{ showRawData ? 'Hide' : 'Show' }} Raw Data
+  </button>
+</div>

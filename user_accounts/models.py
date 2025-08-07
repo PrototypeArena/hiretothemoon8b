@@ -110,6 +110,26 @@ class User(AbstractBaseUser, PermissionsMixin):
         """
         return self.is_admin
 
+    @property
+    def profile_type(self):
+        """
+        Helper property to safely get the user's profile type.
+        Used as a fallback in permission checks when the profile relationship
+        might not be working correctly.
+        """
+        try:
+            if hasattr(self, 'profile') and self.profile is not None:
+                return self.profile.profile_type
+            
+            # Default to 'Candidate' if no profile type can be determined
+            import logging
+            logging.warning(f"No profile found for user {self.id}, defaulting to 'Candidate'")
+            return 'Candidate'
+        except Exception:
+            import logging
+            logging.exception(f"Error accessing profile_type for user {self.id}")
+            return 'Candidate'
+
     def has_perm(self, perm, obj=None):
         """
         Does the user have a specific permission?

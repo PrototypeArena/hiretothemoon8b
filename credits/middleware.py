@@ -38,7 +38,7 @@ class ExpiredReservationsMiddleware:
             # Count expired reservations with a fast count query
             now = timezone.now()
             expired_count = CreditReservation.objects.filter(
-                status='pending',
+                status='active',
                 expires_at__lt=now
             ).count()
             

@@ -56,7 +56,8 @@ class RegisterView(APIView):
                 expires_at=expires_at,
                 token_type='EmailVerification',
                 client_ip=request.META.get('REMOTE_ADDR'),
-                user_agent=request.META.get('HTTP_USER_AGENT')
+                user_agent=request.META.get('HTTP_USER_AGENT'),
+                details=None  # Explicitly set to None to avoid DB errors
             )
 
             # Update user verification_sent_at

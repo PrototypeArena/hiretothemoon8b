@@ -1,19 +1,20 @@
+# ====================================================================
+# FILE: analysis/views.py
+# DATABASE-ONLY STORAGE: ESSENTIAL ANALYSIS ONLY, NO SAVED DOCUMENTS
+# ====================================================================
+
 import logging
-from rest_framework import views, viewsets, permissions, status, mixins, filters
+from rest_framework import viewsets, permissions, status, mixins, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
-from django.shortcuts import get_object_or_404
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django_filters.rest_framework import DjangoFilterBackend
 
-from .models import Document, AnalysisType, AnalysisRequest, AnalysisResult
+from .models import AnalysisType, AnalysisRequest, AnalysisResult
 from .serializers import (
-    DocumentSerializer,
-    SavedDocumentSerializer,
-    ResumeUploadSerializer,
-    JobDescriptionSerializer,
     AnalysisTypeSerializer,
     AnalysisRequestSerializer,
     AnalysisRequestListSerializer,
@@ -21,197 +22,254 @@ from .serializers import (
     AnalysisRequestCreateSerializer
 )
 from .permissions import (
-    CanSubmitResume,
-    CanSubmitJobDescription,
     CanViewCandidateAnalysis,
     CanViewEmployerAnalysis,
-    IsAnalysisOwner,
-    IsDocumentOwner
+    IsAnalysisOwner
 )
 from .file_processing.services import (
-    process_resume_file,
-    process_job_description,
-    get_saved_documents,
-    delete_document,
+    process_resume_file_database_storage,
+    process_job_description_database_storage,
+    get_analysis_history,
+    delete_analysis_request,
     DocumentProcessingError
 )
-from .services import AnalysisService, AnalysisError
 
 logger = logging.getLogger(__name__)
 
+# ====================================================================
+# DATABASE-ONLY STORAGE: NO MORE DOCUMENT UPLOADS OR SAVED DOCUMENTS
+# All file processing now happens directly in AnalysisRequestViewSet
+# ====================================================================
 
-class DocumentUploadView(viewsets.GenericViewSet):
+
+class DocumentCompatibilityViewSet(viewsets.GenericViewSet):
     """
-    API endpoint for uploading and processing document files.
-    
-    NOTE: Resume uploads only accept PDF files. The system does not extract text from
-    the PDF files; they are passed directly to the analysis engine. Only file size and
-    page count are validated.
+    FRONTEND COMPATIBILITY: Recreates ALL expected document endpoints.
+    Uses database-only storage but maintains API contract for multiple frontends.
     """
+    permission_classes = [permissions.IsAuthenticated]
     parser_classes = (MultiPartParser, FormParser, JSONParser)
     
-    def get_permissions(self):
-        """
-        Get the permissions that the request should be checked against.
-        """
-        if self.action == 'upload_resume':
-            return [permissions.IsAuthenticated(), CanSubmitResume()]
-        elif self.action == 'submit_job_description':
-            return [permissions.IsAuthenticated(), CanSubmitJobDescription()]
-        return [permissions.IsAuthenticated()]
-    
-    @action(detail=False, methods=['post'], url_path='resume')
-    def upload_resume(self, request):
-        """
-        Upload and process a resume file.
-        
-        IMPORTANT: Only PDF files are accepted. The system does not extract text from
-        the PDF; it only validates the file size and page count before passing it to
-        the analysis engine.
-        """
-        serializer = ResumeUploadSerializer(data=request.data)
-        
-        if serializer.is_valid():
-            try:
-                file = serializer.validated_data['file']
-                title = serializer.validated_data.get('title')
-                save_for_future = serializer.validated_data.get('save_for_future', False)
-                
-                # Process the resume file
-                document, extracted_text = process_resume_file(
-                    file=file,
-                    user=request.user,
-                    save_for_future=save_for_future,
-                    title=title
-                )
-                
-                # Return the processed document
-                document_serializer = DocumentSerializer(document)
-                return Response(document_serializer.data, status=status.HTTP_201_CREATED)
-            
-            except DocumentProcessingError as e:
-                return Response(
-                    {'error': str(e)},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-            
-            except Exception as e:
-                logger.error(f"Error processing resume upload: {str(e)}", exc_info=True)
-                return Response(
-                    {'error': 'An unexpected error occurred while processing the resume.'},
-                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
-                )
-        
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-    
-    @action(detail=False, methods=['post'], url_path='job-description')
-    def submit_job_description(self, request):
-        """
-        Submit and process a job description.
-        """
-        serializer = JobDescriptionSerializer(data=request.data)
-        
-        if serializer.is_valid():
-            try:
-                text = serializer.validated_data['text']
-                title = serializer.validated_data.get('title')
-                save_for_future = serializer.validated_data.get('save_for_future', False)
-                
-                # Process the job description
-                document, normalized_text = process_job_description(
-                    text=text,
-                    user=request.user,
-                    save_for_future=save_for_future,
-                    title=title
-                )
-                
-                # Return the processed document
-                document_serializer = DocumentSerializer(document)
-                return Response(document_serializer.data, status=status.HTTP_201_CREATED)
-            
-            except DocumentProcessingError as e:
-                return Response(
-                    {'error': str(e)},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-            
-            except Exception as e:
-                logger.error(f"Error processing job description: {str(e)}", exc_info=True)
-                return Response(
-                    {'error': 'An unexpected error occurred while processing the job description.'},
-                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
-                )
-        
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-
-class SavedDocumentViewSet(mixins.ListModelMixin,
-                          mixins.RetrieveModelMixin,
-                          mixins.DestroyModelMixin,
-                          viewsets.GenericViewSet):
-    """
-    API endpoint for managing saved documents.
-    """
-    serializer_class = SavedDocumentSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    # CRITICAL FIX: Add queryset for router registration to work properly
+    queryset = AnalysisRequest.objects.all()
     
     def get_queryset(self):
         """
-        Return documents saved by the current user.
+        Override to filter by user for security.
+        Users can only access their own documents.
         """
-        user = self.request.user
-        return Document.objects.filter(user=user, is_saved=True).order_by('-created_at')
-    
-    def get_permissions(self):
-        """
-        Get the permissions that the request should be checked against.
-        """
-        if self.action in ['retrieve', 'destroy']:
-            return [permissions.IsAuthenticated(), IsDocumentOwner()]
-        return [permissions.IsAuthenticated()]
-    
-    @action(detail=False, methods=['get'], url_path='resumes')
-    def saved_resumes(self, request):
-        """
-        List saved resumes.
-        """
-        documents = get_saved_documents(request.user, document_type='resume')
-        serializer = SavedDocumentSerializer(documents, many=True)
-        return Response(serializer.data)
-    
+        queryset = AnalysisRequest.objects.filter(user=self.request.user)
+        logger.info(f"DocumentCompatibilityViewSet.get_queryset() - User {self.request.user.id} has {queryset.count()} analysis requests")
+        return queryset
+
     @action(detail=False, methods=['get'], url_path='job-descriptions')
     def saved_job_descriptions(self, request):
         """
-        List saved job descriptions.
+        FRONTEND COMPATIBILITY: Return user's analysis history as "saved job descriptions".
+        Frontends expect this endpoint to exist and return a list.
         """
-        documents = get_saved_documents(request.user, document_type='job_description')
-        serializer = SavedDocumentSerializer(documents, many=True)
-        return Response(serializer.data)
-    
-    def retrieve(self, request, *args, **kwargs):
+        logger.info(f"Frontend accessing job descriptions for user {request.user.id}")
+        
+        # Get user's analysis history and format as "saved documents"
+        analyses = AnalysisRequest.objects.filter(
+            user=request.user,
+            analysis_level='essential'
+        ).order_by('-created_at')[:10]
+        
+        # Format as document-like objects for frontend compatibility
+        results = []
+        for analysis in analyses:
+            if analysis.job_description:
+                results.append({
+                    'id': str(analysis.id),
+                    'title': f"Job Description {analysis.created_at.strftime('%Y-%m-%d %H:%M')}",
+                    'document_type': 'job_description',
+                    'content': analysis.job_description[:200] + '...' if len(analysis.job_description) > 200 else analysis.job_description,
+                    'created_at': analysis.created_at.isoformat(),
+                    'word_count': len(analysis.job_description.split()) if analysis.job_description else 0,
+                    'file_name': None,
+                    'file_url': None
+                })
+        
+        return Response({
+            'results': results,
+            'count': len(results)
+        })
+
+    @action(detail=False, methods=['get'], url_path='resumes')
+    def saved_resumes(self, request):
         """
-        Retrieve a specific saved document.
+        FRONTEND COMPATIBILITY: Return user's analysis history as "saved resumes".
+        Frontends expect this endpoint to exist and return a list.
         """
-        instance = self.get_object()
-        serializer = DocumentSerializer(instance)
-        return Response(serializer.data)
-    
-    def destroy(self, request, *args, **kwargs):
+        logger.info(f"Frontend accessing resumes for user {request.user.id}")
+        
+        # Get user's analysis history and format as "saved documents"
+        analyses = AnalysisRequest.objects.filter(
+            user=request.user,
+            analysis_level='essential',
+            resume_pdf_data__isnull=False
+        ).order_by('-created_at')[:10]
+        
+        # Format as document-like objects for frontend compatibility
+        results = []
+        for analysis in analyses:
+            results.append({
+                'id': str(analysis.id),
+                'title': analysis.resume_filename or f"Resume {analysis.created_at.strftime('%Y-%m-%d %H:%M')}",
+                'document_type': 'resume',
+                'content': '[PDF document - binary data stored in database]',
+                'created_at': analysis.created_at.isoformat(),
+                'file_name': analysis.resume_filename,
+                'file_size': analysis.resume_file_size,
+                'file_url': None  # No file URL in database-only storage
+            })
+        
+        return Response({
+            'results': results,
+            'count': len(results)
+        })
+
+    @action(detail=False, methods=['post'], url_path='resume')
+    def upload_resume(self, request):
         """
-        Delete a saved document.
+        FRONTEND COMPATIBILITY: Handle resume uploads and return document-like response.
+        Creates analysis request in database but returns as if it were a document.
         """
+        logger.info(f"Frontend uploading resume for user {request.user.id}")
+        
         try:
-            document_id = kwargs['pk']
-            delete_document(document_id, request.user)
-            return Response(status=status.HTTP_204_NO_CONTENT)
-        except DocumentProcessingError as e:
-            return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+            file = request.FILES.get('file')
+            if not file:
+                return Response({'error': 'No file provided'}, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Create a temporary analysis request to store the resume
+            with transaction.atomic():
+                analysis_request = AnalysisRequest.objects.create(
+                    user=request.user,
+                    analysis_level='essential',
+                    perspective='candidate',  # Default perspective
+                    status='draft',  # Mark as draft until job description is added
+                    credit_cost=1
+                )
+                
+                # Store resume in database
+                process_resume_file_database_storage(file, analysis_request)
+                
+                # Store additional metadata for tracking
+                analysis_request.resume_ready = True
+                analysis_request.save()
+                
+                # Return document-like response for frontend compatibility
+                return Response({
+                    'id': str(analysis_request.id),
+                    'title': analysis_request.resume_filename or file.name,
+                    'document_type': 'resume',
+                    'content': '[PDF document - stored in database]',
+                    'file_name': analysis_request.resume_filename,
+                    'file_size': analysis_request.resume_file_size,
+                    'content_type': analysis_request.resume_content_type,
+                    'created_at': analysis_request.created_at.isoformat(),
+                    'file_url': None  # No file URL in database-only storage
+                }, status=status.HTTP_201_CREATED)
+                
         except Exception as e:
-            logger.error(f"Error deleting document: {str(e)}", exc_info=True)
-            return Response(
-                {'error': 'An unexpected error occurred.'},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+            logger.error(f"Error uploading resume: {str(e)}", exc_info=True)
+            return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=False, methods=['post'], url_path='job-description')
+    def upload_job_description(self, request):
+        """
+        FRONTEND COMPATIBILITY: Handle job description uploads and return document-like response.
+        Creates analysis request in database but returns as if it were a document.
+        """
+        logger.info(f"Frontend uploading job description for user {request.user.id}")
+        
+        try:
+            text = request.data.get('text')
+            if not text:
+                return Response({'error': 'No text provided'}, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Create a temporary analysis request to store the job description
+            with transaction.atomic():
+                analysis_request = AnalysisRequest.objects.create(
+                    user=request.user,
+                    analysis_level='essential',
+                    perspective='candidate',  # Default perspective
+                    status='draft',  # Mark as draft until resume is added
+                    credit_cost=1
+                )
+                
+                # Store job description in database
+                process_job_description_database_storage(text, analysis_request)
+                
+                # Store additional metadata for tracking
+                analysis_request.job_description_ready = True
+                analysis_request.save()
+                
+                # Return document-like response for frontend compatibility
+                return Response({
+                    'id': str(analysis_request.id),
+                    'title': f"Job Description {analysis_request.created_at.strftime('%Y-%m-%d %H:%M')}",
+                    'document_type': 'job_description',
+                    'content': text[:200] + '...' if len(text) > 200 else text,
+                    'word_count': len(text.split()),
+                    'created_at': analysis_request.created_at.isoformat(),
+                    'metadata': {
+                        'char_count': len(text),
+                        'word_count': len(text.split())
+                    }
+                }, status=status.HTTP_201_CREATED)
+                
+        except Exception as e:
+            logger.error(f"Error uploading job description: {str(e)}", exc_info=True)
+            return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+    def retrieve(self, request, pk=None):
+        """
+        CRITICAL MISSING ENDPOINT: Retrieve individual document by ID.
+        Frontend calls GET /api/v1/analysis/documents/{id}/ to fetch document content.
+        """
+        logger.info(f"Frontend retrieving document {pk} for user {request.user.id}")
+        
+        # Use get_object to leverage DRF's built-in 404 handling
+        analysis_request = self.get_object()
+        
+        # Determine document type and return appropriate content
+        if analysis_request.resume_pdf_data and analysis_request.resume_filename:
+            # This is a resume document
+            return Response({
+                'id': str(analysis_request.id),
+                'title': analysis_request.resume_filename,
+                'document_type': 'resume',
+                'content': '[PDF document - binary data stored in database]',
+                'file_name': analysis_request.resume_filename,
+                'file_size': analysis_request.resume_file_size,
+                'content_type': analysis_request.resume_content_type,
+                'created_at': analysis_request.created_at.isoformat(),
+                'file_url': None  # No file URL in database-only storage
+            })
+            
+        elif analysis_request.job_description:
+            # This is a job description document
+            logger.info(f"Returning job description content: {len(analysis_request.job_description)} characters")
+            return Response({
+                'id': str(analysis_request.id),
+                'title': f"Job Description {analysis_request.created_at.strftime('%Y-%m-%d %H:%M')}",
+                'document_type': 'job_description',
+                'content': analysis_request.job_description,  # Return FULL content for deep analysis
+                'word_count': len(analysis_request.job_description.split()),
+                'created_at': analysis_request.created_at.isoformat(),
+                'metadata': {
+                    'char_count': len(analysis_request.job_description),
+                    'word_count': len(analysis_request.job_description.split())
+                }
+            })
+        else:
+            # Document exists but has no content
+            logger.warning(f"Document {pk} found but has no content")
+            return Response({'error': 'Document found but has no content'}, 
+                          status=status.HTTP_204_NO_CONTENT)
 
 
 class AnalysisTypeViewSet(mixins.ListModelMixin,
@@ -219,18 +277,18 @@ class AnalysisTypeViewSet(mixins.ListModelMixin,
                           viewsets.GenericViewSet):
     """
     API endpoint for listing and retrieving analysis types.
+    ESSENTIAL ANALYSIS ONLY - Deep analysis removed.
     """
     serializer_class = AnalysisTypeSerializer
     permission_classes = [permissions.IsAuthenticated]
-    queryset = AnalysisType.objects.filter(is_active=True)
-    lookup_field = 'slug'
-    
+
     def get_queryset(self):
         """
         Filter analysis types based on user profile type.
+        ONLY ESSENTIAL ANALYSIS ALLOWED.
         """
         user = self.request.user
-        
+
         # Determine the perspective(s) the user can access
         if user.profile_type == 'Candidate':
             perspectives = ['candidate', 'both']
@@ -240,28 +298,30 @@ class AnalysisTypeViewSet(mixins.ListModelMixin,
             perspectives = ['candidate', 'employer', 'both']
         else:
             return AnalysisType.objects.none()
-        
-        # Filter by perspective and active status
+
+        # Filter by perspective, active status, AND ESSENTIAL ANALYSIS ONLY
         return AnalysisType.objects.filter(
             perspective__in=perspectives,
+            analysis_level='essential',  # ONLY ESSENTIAL ANALYSIS
             is_active=True
-        ).order_by('analysis_level', 'name')
+        ).order_by('name')
 
 
 class AnalysisRequestViewSet(mixins.CreateModelMixin,
-                            mixins.RetrieveModelMixin,
-                            mixins.ListModelMixin,
-                            viewsets.GenericViewSet):
+                             mixins.RetrieveModelMixin,
+                             mixins.ListModelMixin,
+                             viewsets.GenericViewSet):
     """
     API endpoint for creating, retrieving, and listing analysis requests.
+    ESSENTIAL ANALYSIS ONLY - Deep analysis removed.
     """
     permission_classes = [permissions.IsAuthenticated]
     parser_classes = (MultiPartParser, FormParser, JSONParser)
     filter_backends = [DjangoFilterBackend, filters.OrderingFilter]
-    filterset_fields = ['analysis_level', 'perspective', 'status']
+    filterset_fields = ['perspective', 'status']  # Removed analysis_level filter
     ordering_fields = ['created_at', 'completed_at']
     ordering = ['-created_at']
-    
+
     def get_serializer_class(self):
         """
         Return the appropriate serializer based on the action.
@@ -271,290 +331,401 @@ class AnalysisRequestViewSet(mixins.CreateModelMixin,
         elif self.action == 'list':
             return AnalysisRequestListSerializer
         return AnalysisRequestSerializer
-    
+
     def get_queryset(self):
         """
         Return analysis requests for the current user.
-        Apply perspective filters based on user type.
+        ESSENTIAL ANALYSIS ONLY.
         """
         user = self.request.user
-        
-        # Filter by user
-        queryset = AnalysisRequest.objects.filter(user=user)
-        
+
+        # Filter by user AND ESSENTIAL ANALYSIS ONLY
+        queryset = AnalysisRequest.objects.filter(user=user, analysis_level='essential')
+
         # Additional filtering based on user type (perspective)
-        if user.profile_type == 'Candidate':
+        if hasattr(user, 'profile') and user.profile.profile_type == 'Candidate':
             queryset = queryset.filter(perspective='candidate')
-        elif user.profile_type == 'Employer':
+        elif hasattr(user, 'profile') and user.profile.profile_type == 'Employer':
             queryset = queryset.filter(perspective='employer')
         # Premium users can see all perspectives
-        
+
         return queryset
-    
+
     def get_permissions(self):
         """
         Get the permissions that the request should be checked against.
-        Based on the action and analysis perspective.
         """
         if self.action == 'create':
-            # For create, we'll check perspective in the create method
             return [permissions.IsAuthenticated()]
-        
+
         if self.action in ['retrieve', 'list']:
-            # For retrieving, need proper perspective permission
             return [permissions.IsAuthenticated(), IsAnalysisOwner()]
-        
+
         return [permissions.IsAuthenticated()]
-    
+
     def create(self, request, *args, **kwargs):
         """
-        Create a new analysis request.
+        FRONTEND COMPATIBILITY: Create analysis supporting BOTH old and new workflows.
+        - NEW WORKFLOW: Direct file + text upload
+        - OLD WORKFLOW: Document IDs from previous uploads
         """
-        serializer = self.get_serializer(data=request.data)
+        logger.info(f" ANALYSIS REQUEST RECEIVED! Backend is processing...")
+        logger.info(f"ANALYSIS REQUEST CREATE CALLED - User: {request.user.id}")
+        logger.info(f"REQUEST METHOD: {request.method}")
+        logger.info(f"REQUEST DATA: {request.data}")
+        logger.info(f"REQUEST FILES: {request.FILES}")
+        logger.info(f"CONTENT TYPE: {request.content_type}")
         
+        serializer = self.get_serializer(data=request.data)
+
         if serializer.is_valid():
             try:
                 # Get serializer data
                 analysis_level = serializer.validated_data['analysis_level']
-                resume_id = serializer.validated_data.get('resume_id')
+
+                # ENFORCE ESSENTIAL ANALYSIS ONLY
+                if analysis_level != 'essential':
+                    return Response(
+                        {'error': 'Only essential analysis is currently supported'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+                # Extract workflow inputs
                 resume_file = serializer.validated_data.get('resume_file')
-                job_description_id = serializer.validated_data.get('job_description_id')
                 job_description_text = serializer.validated_data.get('job_description_text')
-                save_documents = serializer.validated_data.get('save_documents', False)
-                
-                # Check permission based on user type and analysis level
+                resume_id = serializer.validated_data.get('resume_id')
+                job_description_id = serializer.validated_data.get('job_description_id')
+
+                # Determine workflow type
+                is_new_workflow = resume_file and job_description_text
+                is_old_workflow = resume_id and job_description_id
+
+                # Determine user perspective
                 user_type = request.user.profile_type
-                if user_type == 'Candidate' and analysis_level == 'deep':
-                    # Verify candidate can use deep analysis
-                    # This is a business logic check - premium feature validation
-                    pass  # Handled in the service layer
-                
-                # Create the analysis request
-                analysis_request = AnalysisService.create_analysis_request(
-                    user=request.user,
-                    analysis_level=analysis_level,
-                    resume_id=resume_id,
-                    resume_file=resume_file,
-                    job_description_id=job_description_id,
-                    job_description_text=job_description_text,
-                    save_documents=save_documents
-                )
-                
-                # Return the created analysis request
+                if user_type == 'Candidate':
+                    perspective = 'candidate'
+                elif user_type == 'Employer':
+                    perspective = 'employer'
+                elif user_type == 'Premium':
+                    # Premium users can choose perspective, default to candidate
+                    perspective = request.data.get('perspective', 'candidate')
+                else:
+                    return Response(
+                        {'error': 'Invalid user type for analysis'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+                with transaction.atomic():
+                    if is_new_workflow:
+                        # NEW WORKFLOW: Create fresh analysis request
+                        analysis_request = AnalysisRequest.objects.create(
+                            user=request.user,
+                            analysis_level=analysis_level,
+                            perspective=perspective,
+                            status='pending',
+                            credit_cost=1
+                        )
+
+                        # Store new uploads in database
+                        process_resume_file_database_storage(resume_file, analysis_request)
+                        process_job_description_database_storage(job_description_text, analysis_request)
+                        analysis_request.save()
+
+                        logger.info(f"NEW WORKFLOW: Created analysis request {analysis_request.id} with direct uploads")
+
+                    elif is_old_workflow:
+                        # OLD WORKFLOW: Find existing draft analysis requests and merge/create
+                        try:
+                            # Try to find the resume analysis request
+                            resume_analysis = AnalysisRequest.objects.get(
+                                id=resume_id,
+                                user=request.user,
+                                status='draft'
+                            )
+                            
+                            # Try to find the job description analysis request
+                            jd_analysis = AnalysisRequest.objects.get(
+                                id=job_description_id,
+                                user=request.user,
+                                status='draft'
+                            )
+
+                            # Use resume analysis as base and merge job description
+                            analysis_request = resume_analysis
+                            analysis_request.job_description = jd_analysis.job_description
+                            analysis_request.perspective = perspective
+                            analysis_request.status = 'pending'
+                            analysis_request.save()
+
+                            # Delete the separate job description analysis request
+                            jd_analysis.delete()
+
+                            logger.info(f"OLD WORKFLOW: Merged analysis requests into {analysis_request.id}")
+                            logger.info(f"Analysis request ready - Resume: {bool(analysis_request.resume_pdf_data)}, Job Description: {bool(analysis_request.job_description)}")
+
+                        except AnalysisRequest.DoesNotExist:
+                            return Response(
+                                {'error': 'One or more document IDs not found or not in draft status'},
+                                status=status.HTTP_400_BAD_REQUEST
+                            )
+
+                    # START ANALYSIS PROCESSING
+                    logger.info(f" INITIATING GEMINI API ANALYSIS for ID: {analysis_request.id}")
+                    from .essential.service import EssentialAnalysisService
+                    analysis_request = EssentialAnalysisService.create_and_process_analysis_database_storage(
+                        analysis_request=analysis_request
+                    )
+                    logger.info(f" ANALYSIS PROCESSING COMPLETED for ID: {analysis_request.id}")
+
+                # Return response
                 response_serializer = AnalysisRequestSerializer(analysis_request)
-                return Response(response_serializer.data, status=status.HTTP_201_CREATED)
-            
-            except AnalysisError as e:
-                return Response(
-                    {'error': str(e)},
-                    status=status.HTTP_400_BAD_REQUEST
+                data = response_serializer.data
+
+                data['analysis_url'] = request.build_absolute_uri(
+                    f"/api/v1/analysis/request/{analysis_request.id}/"
                 )
-            
-            except ValueError as e:
-                return Response(
-                    {'error': str(e)},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-            
+
+                workflow_type = "NEW WORKFLOW" if is_new_workflow else "OLD WORKFLOW"
+                logger.info(f"{workflow_type}: Created essential analysis request with ID: {analysis_request.id}")
+
+                return Response(data, status=status.HTTP_201_CREATED)
+
             except Exception as e:
-                logger.error(f"Error creating analysis request: {str(e)}", exc_info=True)
+                logger.error(f"Error creating essential analysis request: {str(e)}", exc_info=True)
                 return Response(
                     {'error': 'An unexpected error occurred while creating the analysis.'},
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR
                 )
-        
+
+        logger.error(f"SERIALIZER VALIDATION FAILED:")
+        logger.error(f"ERRORS: {serializer.errors}")
+        logger.error(f"REQUEST DATA WAS: {request.data}")
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-    
+
     def retrieve(self, request, *args, **kwargs):
         """
         Retrieve a specific analysis request with results.
         """
-        instance = self.get_object()
-        
-        # Check if user has permission to view this analysis perspective
-        if instance.perspective == 'candidate' and request.user.profile_type == 'Employer':
+        try:
+            logger.info(f"Retrieving analysis request with ID: {kwargs.get('pk')}")
+
+            # Check if the ID is valid
+            if kwargs.get('pk') in ['NaN', 'null', 'undefined']:
+                logger.warning(f"Invalid analysis ID received: {kwargs.get('pk')}")
+                return Response(
+                    {'error': 'Invalid analysis ID provided.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Get the analysis request
+            try:
+                instance = AnalysisRequest.objects.get(
+                    id=kwargs.get('pk'),
+                    user=request.user,
+                    analysis_level='essential'  # ESSENTIAL ONLY
+                )
+            except AnalysisRequest.DoesNotExist:
+                return Response(
+                    {'error': 'Essential analysis not found.'},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+
+            # Check perspective permissions
+            if instance.perspective == 'candidate' and request.user.profile_type == 'Employer':
+                return Response(
+                    {'error': 'You do not have permission to view candidate analyses.'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+
+            if instance.perspective == 'employer' and request.user.profile_type == 'Candidate':
+                return Response(
+                    {'error': 'You do not have permission to view employer analyses.'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+
+            logger.info(f"Successfully retrieved essential analysis request with ID: {instance.id}")
+
+            serializer = self.get_serializer(instance)
+            return Response(serializer.data)
+
+        except Exception as e:
+            logger.error(f"Unexpected error retrieving analysis: {str(e)}", exc_info=True)
             return Response(
-                {'error': 'You do not have permission to view candidate analyses.'},
-                status=status.HTTP_403_FORBIDDEN
+                {'error': 'An error occurred while retrieving the analysis.'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
-        
-        if instance.perspective == 'employer' and request.user.profile_type == 'Candidate':
-            return Response(
-                {'error': 'You do not have permission to view employer analyses.'},
-                status=status.HTTP_403_FORBIDDEN
-            )
-        
-        serializer = self.get_serializer(instance)
-        return Response(serializer.data)
-    
+
     @action(detail=False, methods=['get'], url_path='history')
     def history(self, request):
         """
-        List the user's past analyses with advanced filtering, sorting, and pagination options.
+        List the user's past analyses with support for analysis_level filtering.
         
-        Query Parameters:
-            - analysis_level: Filter by analysis level ('essential' or 'deep')
-            - perspective: Filter by perspective ('candidate', 'employer', or 'both')
-            - status: Filter by status ('pending', 'processing', 'completed', 'failed', 'cancelled')
-            - date_from: Filter by creation date (format: YYYY-MM-DD)
-            - date_to: Filter by creation date (format: YYYY-MM-DD)
-            - completed_from: Filter by completion date (format: YYYY-MM-DD)
-            - completed_to: Filter by completion date (format: YYYY-MM-DD)
-            - min_score: Filter by minimum overall score (0-100)
-            - max_score: Filter by maximum overall score (0-100)
-            - component: Filter by analysis component type (e.g., 'profile', 'skills', etc.)
-            - search: Text search in job description
-            - sort: Field to sort by (default: '-created_at')
-                Available sort fields: created_at, completed_at, status, analysis_level, overall_score
-                Prefix with '-' for descending order
-            - limit: Number of results per page (default: 10)
-            - offset: Offset for pagination (default: 0)
-        
-        Returns:
-            - count: Total number of matching analyses
-            - next: URL for next page (if available)
-            - previous: URL for previous page (if available)
-            - results: List of analysis requests
+        FIXED: Now supports analysis_level parameter from frontend:
+        - 'all' or missing: Return both essential and deep analysis
+        - 'essential': Return only essential analysis  
+        - 'deep': Return only deep analysis
         """
-        # Build filters from query params
-        filters = {}
-        
-        # Basic filters
-        for field in ['analysis_level', 'perspective', 'status']:
-            if request.query_params.get(field):
-                filters[field] = request.query_params.get(field)
-        
-        # Date range filters
-        for field in ['date_from', 'date_to', 'completed_from', 'completed_to']:
-            if request.query_params.get(field):
-                try:
-                    # Convert to datetime if provided
-                    from django.utils.dateparse import parse_date
-                    date_val = parse_date(request.query_params.get(field))
-                    if date_val:
-                        filters[field] = date_val
-                except (ValueError, TypeError):
-                    pass  # Ignore invalid date formats
-        
-        # Numeric range filters
-        for field in ['min_score', 'max_score']:
-            if request.query_params.get(field):
-                try:
-                    val = float(request.query_params.get(field))
-                    filters[field] = val
-                except (ValueError, TypeError):
-                    pass  # Ignore invalid numeric values
-        
-        # Component filter
-        if request.query_params.get('component'):
-            component = request.query_params.get('component')
-            # Check if it's a valid component type
-            from .models import AnalysisType
-            if component in dict(AnalysisType.COMPONENT_TYPE_CHOICES):
-                filters['component'] = component
-        
-        # Search filter
-        if request.query_params.get('search'):
-            filters['search'] = request.query_params.get('search')
-        
-        # Sorting
-        valid_sort_fields = ['created_at', 'completed_at', 'status', 'analysis_level', 'overall_score']
-        sort_param = request.query_params.get('sort', '-created_at')
-        
-        # Validate sort field
-        sort_field = sort_param.lstrip('-')
-        if sort_field not in valid_sort_fields:
-            sort_param = '-created_at'  # Default to creation date, descending
-        
-        # Pagination parameters
         try:
-            limit = max(1, min(int(request.query_params.get('limit', 10)), 100))
-            offset = max(0, int(request.query_params.get('offset', 0)))
-        except ValueError:
-            limit = 10
-            offset = 0
-        
-        # Get analyses with sorting and pagination
-        analyses, total_count = AnalysisService.get_user_analyses(
-            user=request.user,
-            limit=limit,
-            offset=offset,
-            filters=filters,
-            ordering=sort_param
-        )
-        
-        # Serialize the results
-        serializer = AnalysisRequestListSerializer(analyses, many=True)
-        
-        # Build next and previous URLs
-        base_url = request.build_absolute_uri(request.path)
-        query_params = request.query_params.copy()
-        
-        # Next page URL
-        next_url = None
-        if offset + limit < total_count:
-            query_params['offset'] = offset + limit
-            query_params['limit'] = limit
-            next_url = f"{base_url}?{query_params.urlencode()}"
-        
-        # Previous page URL
-        previous_url = None
-        if offset - limit >= 0:
-            query_params['offset'] = max(0, offset - limit)
-            query_params['limit'] = limit
-            previous_url = f"{base_url}?{query_params.urlencode()}"
-        
-        # Return paginated response with links
-        return Response({
-            'count': total_count,
-            'next': next_url,
-            'previous': previous_url,
-            'results': serializer.data
-        })
-        
+            # FIXED: Start with base queryset for user
+            queryset = AnalysisRequest.objects.filter(user=request.user)
+            
+            # CRITICAL FIX: Apply analysis_level filter if provided
+            # Handle both DRF Request (query_params) and Django HttpRequest (GET)
+            query_params = getattr(request, 'query_params', request.GET)
+            analysis_level = query_params.get('analysis_level')
+            if analysis_level and analysis_level != 'all':
+                queryset = queryset.filter(analysis_level=analysis_level)
+                logger.info(f"History filtered to analysis_level: {analysis_level}")
+            else:
+                logger.info("History showing all analysis levels (essential + deep)")
+
+            # Apply other filters (with same compatibility fix)
+            if query_params.get('status'):
+                queryset = queryset.filter(status=query_params.get('status'))
+            if query_params.get('perspective'):
+                queryset = queryset.filter(perspective=query_params.get('perspective'))
+            if query_params.get('search'):
+                search_term = query_params.get('search')
+                queryset = queryset.filter(
+                    Q(job_description__icontains=search_term)
+                )
+
+            # Apply ordering
+            sort_param = query_params.get('sort', '-created_at')
+            valid_sort_fields = ['created_at', 'completed_at', 'status']
+            sort_field = sort_param.lstrip('-')
+            if sort_field in valid_sort_fields:
+                queryset = queryset.order_by(sort_param)
+            else:
+                queryset = queryset.order_by('-created_at')
+
+            # Pagination
+            try:
+                limit = max(1, min(int(query_params.get('limit', 10)), 100))
+                offset = max(0, int(query_params.get('offset', 0)))
+            except ValueError:
+                limit = 10
+                offset = 0
+
+            total_count = queryset.count()
+            analyses = queryset[offset:offset + limit]
+
+            # Serialize results
+            serializer = AnalysisRequestListSerializer(analyses, many=True)
+
+            return Response({
+                'count': total_count,
+                'results': serializer.data
+            })
+
+        except Exception as e:
+            logger.error(f"Error in analysis history endpoint: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "Failed to load analysis history."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE
+            )
+
     @action(detail=True, methods=['post'], url_path='cancel')
     def cancel(self, request, pk=None):
         """
-        Cancel an ongoing analysis.
-        Only works if the analysis is in 'pending' or 'processing' status.
+        Cancel an ongoing essential analysis.
         """
         try:
-            # Get the analysis
-            analysis = self.get_object()
-            
+            # Get the analysis (essential only)
+            analysis = AnalysisRequest.objects.get(
+                id=pk,
+                user=request.user,
+                analysis_level='essential'
+            )
+
             # Check if can be cancelled
             if analysis.status not in ['pending', 'processing']:
                 return Response(
                     {'error': 'Only pending or processing analyses can be cancelled.'},
                     status=status.HTTP_400_BAD_REQUEST
                 )
-            
+
             # Update status to cancelled
             with transaction.atomic():
                 analysis.status = 'cancelled'
                 analysis.save(update_fields=['status', 'updated_at'])
-                
+
                 # Cancel all pending or processing results
                 analysis.results.filter(status__in=['pending', 'processing']).update(
                     status='cancelled'
                 )
-            
-            # If credit reservation exists, refund it
-            if analysis.credit_reservation:
-                try:
-                    from credits.services import CreditService
-                    CreditService.refund_reservation(
-                        analysis.credit_reservation,
-                        reason="Analysis cancelled by user"
-                    )
-                except Exception as e:
-                    logger.error(f"Error refunding credits on cancellation: {str(e)}")
-            
+
             return Response(status=status.HTTP_204_NO_CONTENT)
-            
+
+        except AnalysisRequest.DoesNotExist:
+            return Response(
+                {'error': 'Essential analysis not found.'},
+                status=status.HTTP_404_NOT_FOUND
+            )
         except Exception as e:
             logger.error(f"Error cancelling analysis: {str(e)}", exc_info=True)
             return Response(
                 {'error': 'An unexpected error occurred while cancelling the analysis.'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+    @action(detail=True, methods=['get'], url_path='status')
+    def status(self, request, pk=None):
+        """
+        Get the current status of an analysis request (lightweight response).
+        This endpoint is used by the frontend for polling during analysis processing.
+        """
+        try:
+            logger.info(f"Status check requested for analysis ID: {pk}")
+
+            # Check if the ID is valid
+            if pk in ['NaN', 'null', 'undefined']:
+                logger.warning(f"Invalid analysis ID received for status check: {pk}")
+                return Response(
+                    {'error': 'Invalid analysis ID provided.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Get the analysis request (essential only)
+            try:
+                analysis = AnalysisRequest.objects.get(
+                    id=pk,
+                    user=request.user,
+                    analysis_level='essential'
+                )
+            except AnalysisRequest.DoesNotExist:
+                logger.warning(f"Analysis not found for status check: {pk}")
+                return Response(
+                    {'error': 'Essential analysis not found.'},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+
+            # Calculate progress based on analysis results
+            total_components = analysis.results.count()
+            completed_components = analysis.results.filter(status='completed').count()
+            
+            if total_components > 0:
+                progress = (completed_components / total_components) * 100
+            else:
+                progress = 0 if analysis.status == 'pending' else 100
+
+            # Return lightweight status response
+            status_data = {
+                'id': str(analysis.id),
+                'status': analysis.status,
+                'progress': progress,
+                'created_at': analysis.created_at.isoformat(),
+                'updated_at': analysis.updated_at.isoformat()
+            }
+
+            logger.info(f"Status check successful for analysis {pk}: {analysis.status} ({progress}% complete)")
+            return Response(status_data)
+
+        except Exception as e:
+            logger.error(f"Unexpected error in status check for analysis {pk}: {str(e)}", exc_info=True)
+            return Response(
+                {'error': 'An error occurred while checking analysis status.'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+

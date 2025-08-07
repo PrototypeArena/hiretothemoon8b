@@ -1,6 +1,6 @@
 # profiles_urls.py
 from django.urls import path
-from .views import (
+from .profile_views import (
     MeView, ProfileView, AvatarUploadView, CandidateProfileView, EmployerProfileView
 )
 

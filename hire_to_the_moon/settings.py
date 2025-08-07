@@ -47,6 +47,8 @@ INSTALLED_APPS = [
     'rest_framework_simplejwt',  # JWT authentication
     'drf_yasg',  # Swagger API documentation
     'corsheaders',  # Handle CORS (Cross-Origin Resource Sharing)
+    'django_celery_beat',  # Celery beat scheduler using database
+    'django_celery_results',  # Store Celery task results in database
 
     # Custom apps
     'user_accounts',  # Handles user registration, profiles, etc.
@@ -73,7 +75,7 @@ MIDDLEWARE = [
 CORS_ALLOWED_ORIGINS = [
     "https://hiretothemoon.com",
     "https://www.hiretothemoon.com",
-    "http://localhost:3000",  # For local development frontend
+    "http://localhost:4200",  # For local development frontend
 ]
 
 ROOT_URLCONF = 'hire_to_the_moon.urls'
@@ -135,7 +137,7 @@ REST_FRAMEWORK = {
         'register': '5/hour',        # Rate for registration
         'email_verify': '10/hour',   # Rate for email verification endpoints
         'email_change': '3/hour',    # Rate for email change endpoints
-        'profile': '20/hour',        # Rate for profile operations
+        'profile': '200/hour',       # Rate for profile operations (increased for dashboard usage)
     }
 }
 
@@ -215,6 +217,12 @@ STRIPE_SECRET_KEY = os.environ.get('STRIPE_SECRET_KEY', 'sk_test_placeholder_key
 STRIPE_WEBHOOK_SECRET = os.environ.get('STRIPE_WEBHOOK_SECRET', '')
 STRIPE_ENVIRONMENT = os.environ.get('STRIPE_ENVIRONMENT', 'development')  # 'development' or 'production'
 
+# Anthropic Claude API Settings
+ANTHROPIC_API_KEY = os.environ.get('ANTHROPIC_API_KEY', '')
+
+# Google Gemini API Settings
+GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', 'AIzaSyBndrC9CbuZuMSa2EDuhxg0jAdZUnkzL_E')
+
 # Stripe Product and Price IDs
 STRIPE_PRODUCTS = {
     'subscription_plans': {
@@ -281,8 +289,9 @@ LOGGING = {
     'handlers': {
         'console': {
             'level': 'DEBUG',
-            'class': 'logging.StreamHandler',
+            'class': 'hire_to_the_moon.logging_handlers.WindowsUnicodeStreamHandler',
             'formatter': 'verbose',
+            'stream': 'ext://sys.stdout',
         },
         'file': {
             'level': 'INFO',
@@ -372,19 +381,62 @@ LOGGING = {
 # Ensure logs directory exists
 os.makedirs(os.path.join(BASE_DIR, 'logs'), exist_ok=True)
 
-# Celery Configuration
-CELERY_BROKER_URL = os.environ.get('CELERY_BROKER_URL', 'redis://localhost:6379/0')
-CELERY_RESULT_BACKEND = os.environ.get('CELERY_RESULT_BACKEND', 'redis://localhost:6379/1')
+# Celery Configuration - Using PostgreSQL instead of Redis
+# Use SQLAlchemy with PostgreSQL as message broker
+db_host = os.environ.get('POSTGRES_HOST', 'localhost')
+db_port = os.environ.get('POSTGRES_PORT', '5432')
+db_name = os.environ.get('POSTGRES_DB', 'postgres')
+db_user = os.environ.get('POSTGRES_USER', 'postgres')
+db_password = os.environ.get('POSTGRES_PASSWORD', '')
+
+# URL encode the password to handle special characters
+from urllib.parse import quote_plus
+db_password_encoded = quote_plus(db_password)
+
+# Use SQLAlchemy transport for Celery with PostgreSQL
+CELERY_BROKER_URL = f'sqlalchemy+postgresql://{db_user}:{db_password_encoded}@{db_host}:{db_port}/{db_name}'
+# Use django-celery-results for storing results
+CELERY_RESULT_BACKEND = 'django-db'
+# Cache results for 1 hour
+CELERY_CACHE_BACKEND = 'django-cache'
+CELERY_RESULT_EXPIRES = 3600
 CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'
 CELERY_TIMEZONE = TIME_ZONE
+# SQLAlchemy transport settings - Optimized for immediate processing
+CELERY_BROKER_TRANSPORT_OPTIONS = {
+    'pool_size': 10,
+    'pool_recycle': 3600,
+    'pool_pre_ping': True,
+}
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 CELERY_TASK_ACKS_LATE = True
-CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+# Optimized for immediate processing
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1  # Process one task at a time
+CELERY_WORKER_MAX_TASKS_PER_CHILD = 1000  # Restart worker after 1000 tasks
+CELERY_WORKER_DISABLE_RATE_LIMITS = True  # Disable rate limiting for faster processing
+# Task execution settings
 CELERY_TASK_TIME_LIMIT = 60 * 30  # 30 minutes
 CELERY_TASK_SOFT_TIME_LIMIT = 60 * 25  # 25 minutes
 CELERY_TASK_DEFAULT_RETRY_DELAY = 5  # 5 seconds
 CELERY_TASK_MAX_RETRIES = 3
+# Immediate task processing
+CELERY_TASK_ALWAYS_EAGER = False  # Don't execute synchronously
+CELERY_TASK_EAGER_PROPAGATES = False
+
+# Faster task pickup settings for SQLAlchemy transport
+CELERY_WORKER_SEND_TASK_EVENTS = True
+CELERY_TASK_SEND_SENT_EVENT = True
+
+# Reduce polling intervals by using worker optimization settings
+CELERYD_PREFETCH_MULTIPLIER = 1
+CELERYD_MAX_TASKS_PER_CHILD = 1000
+
+# Worker heartbeat settings for faster responsiveness
+CELERY_WORKER_HEARTBEAT_INTERVAL = 10  # Send heartbeat every 10 seconds
+CELERY_WORKER_TASK_TIME_LIMIT = 30 * 60  # 30 minutes
+CELERY_WORKER_TASK_SOFT_TIME_LIMIT = 25 * 60  # 25 minutes
 
 # Celery Queues
 CELERY_TASK_DEFAULT_QUEUE = 'default'
@@ -401,10 +453,6 @@ CELERY_TASK_QUEUES = {
         'exchange': 'essential_analysis',
         'routing_key': 'essential_analysis',
     },
-    'deep_analysis': {
-        'exchange': 'deep_analysis',
-        'routing_key': 'deep_analysis',
-    },
     'email': {
         'exchange': 'email',
         'routing_key': 'email',
@@ -420,7 +468,6 @@ CELERY_TASK_ROUTES = {
     # Analysis tasks
     'analysis.tasks.*': {'queue': 'analysis'},
     'analysis.tasks.essential_analysis.*': {'queue': 'essential_analysis'},
-    'analysis.tasks.deep_analysis.*': {'queue': 'deep_analysis'},
     
     # Email tasks
     'user_accounts.tasks.send_*': {'queue': 'email'},
@@ -456,34 +503,56 @@ CREDIT_COSTS = {
     'resume_analysis': 5,
     'job_description_analysis': 5,
     'matching_analysis': 10,
-    'deep_matching': 15,
 }
 
 # Analysis settings
 ANALYSIS_SETTINGS = {
     'ESSENTIAL_ANALYSIS_COST': 1,  # Credit cost for Essential analysis
-    'DEEP_ANALYSIS_COST': 5,       # Credit cost for Deep analysis
     'MAX_RESUME_SIZE_MB': 30,      # Maximum resume file size in MB
     'MAX_RESUME_PAGES': 5,         # Maximum number of pages in a resume
     'MIN_JD_LENGTH': 1000,         # Minimum length for job descriptions (characters)
-    'MAX_JD_LENGTH': 10000,        # Maximum length for job descriptions (characters)
+    'MAX_JD_LENGTH': 100000,        # Maximum length for job descriptions (characters)
     'PROMPT_TEMPLATES_DIR': {
         'candidate': {
-            'essential': os.path.join(BASE_DIR, '..', 'db_info', 'candidate_essential_analysis_prompts'),
-            'deep': os.path.join(BASE_DIR, '..', 'db_info', 'candidate_deep_analysis_prompts'),
+            'essential': os.path.join(BASE_DIR, 'analysis', 'prompt_engineering', 'candidate_essential_analysis_prompts'),
         },
         'employer': {
-            'essential': os.path.join(BASE_DIR, '..', 'db_info', 'employer_essential_analysis_prompts'),
-            'deep': os.path.join(BASE_DIR, '..', 'db_info', 'employer_deep_analysis_prompts'),
+            'essential': os.path.join(BASE_DIR, 'analysis', 'prompt_engineering', 'employer_essential_analysis_prompts'),
         }
     },
     'SUPPORTED_RESUME_FORMATS': ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
-    'ANALYSIS_TIMEOUT_SECONDS': 300,  # Maximum time allowed for analysis processing
+    'ANALYSIS_TIMEOUT_SECONDS': 300,  # 5 minutes for async compatibility
     'TASK_MAX_RETRIES': 3,            # Maximum number of retries for analysis tasks
     'TASK_RETRY_DELAY': 5,            # Delay between retries in seconds
 }
 
+# Async Analysis Settings - CRITICAL FOR PREVENTING HANGING
+ASYNC_ANALYSIS_SETTINGS = {
+    'TOTAL_TIMEOUT': 300,           # 5 minutes total (down from 2000 seconds)
+    'REQUEST_TIMEOUT': 60,          # 1 minute per request  
+    'INTER_CHUNK_TIMEOUT': 5,       # 5 seconds between chunks (SOLVES HANGING)
+    'CONNECTION_TIMEOUT': 10,       # 10 seconds connection
+    'MAX_RETRIES': 3,               # Tenacity retry attempts
+    'RETRY_WAIT_MIN': 1,            # Minimum wait between retries
+    'RETRY_WAIT_MAX': 10,           # Maximum wait between retries
+    'HTTP_POOL_CONNECTIONS': 20,    # HTTPX connection pool
+    'HTTP_POOL_MAXSIZE': 10,        # HTTPX max connections per pool
+}
+
+# Deep Analysis Thread Pool Settings - CRITICAL FIX FOR TIMEOUT ISSUE
+# Each of 10 parallel tasks needs ~3 database operations (save, refresh, error handling)
+# Default Django thread pool only has ~10 threads, causing thread starvation
+DEEP_ANALYSIS_DB_THREADS = 30  # Sufficient for 10 parallel components
+
 # Media files (user uploads)
 MEDIA_URL = '/media/'
 MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
+
+# Cache configuration - Using database cache instead of Redis
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+        'LOCATION': 'django_cache_table',
+    }
+}
 

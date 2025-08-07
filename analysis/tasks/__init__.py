@@ -1,3 +1,0 @@
-"""
-Analysis task initialization module.
-"""

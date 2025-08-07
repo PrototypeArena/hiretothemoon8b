@@ -146,6 +146,21 @@ class CreditBalance(models.Model):
         Returns the total number of reserved credits.
         """
         return self.subscription_credits_reserved + self.purchased_credits_reserved
+    
+    def save(self, *args, **kwargs):
+        """
+        Ensure no negative values in PositiveIntegerFields before saving.
+        """
+        # Ensure all credit fields are non-negative
+        self.subscription_credits_total = max(0, self.subscription_credits_total)
+        self.subscription_credits_used = max(0, self.subscription_credits_used)
+        self.subscription_credits_reserved = max(0, self.subscription_credits_reserved)
+        
+        self.purchased_credits_total = max(0, self.purchased_credits_total)
+        self.purchased_credits_used = max(0, self.purchased_credits_used)
+        self.purchased_credits_reserved = max(0, self.purchased_credits_reserved)
+        
+        super().save(*args, **kwargs)
 
 
 class CreditReservation(models.Model):

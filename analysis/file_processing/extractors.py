@@ -1,6 +1,7 @@
 import os
 import re
 import logging
+import tempfile  # Add missing import for tempfile
 from django.conf import settings
 from django.core.files.storage import default_storage
 from django.core.files.base import ContentFile
@@ -9,42 +10,30 @@ from django.core.files.base import ContentFile
 try:
     import PyPDF2
     from PyPDF2 import PdfReader
+    PYPDF2_AVAILABLE = True
 except ImportError:
     PyPDF2 = None
+    PYPDF2_AVAILABLE = False
+    logging.warning("PyPDF2 is not installed. PDF page counting will not be available.")
 
-# DOCX processing - Commented out as no longer needed
-# try:
-#     import docx
-#     from docx import Document
-# except ImportError:
-#     docx = None
-
-# Image processing for OCR - Commented out as no longer needed
-# try:
-#     import pytesseract
-#     from pdf2image import convert_from_bytes
-#     from PIL import Image
-# except ImportError:
-#     pytesseract = None
+# DOCX processing - Check if available
+try:
+    import docx
+    from docx import Document
+    DOCX_AVAILABLE = True
+except ImportError:
+    docx = None
+    DOCX_AVAILABLE = False
+    logging.warning("python-docx is not installed. DOCX page counting will not be available.")
 
 logger = logging.getLogger(__name__)
 
 
 def count_pdf_pages(file):
-    """
-    Count the number of pages in a PDF file.
-    
-    Args:
-        file: A file-like object containing a PDF
-        
-    Returns:
-        int: The number of pages in the PDF
-    
-    Raises:
-        Exception: If there is an error reading the PDF
-    """
-    if PyPDF2 is None:
-        raise ImportError("PyPDF2 is required for PDF processing.")
+
+    if not PYPDF2_AVAILABLE:
+        logger.warning("PyPDF2 is not available for PDF page counting. Assuming 1 page.")
+        return 1
     
     try:
         # Reset file pointer to beginning
@@ -66,22 +55,10 @@ def count_pdf_pages(file):
 
 
 def count_docx_pages(file):
-    """
-    Estimate the number of pages in a DOCX file.
-    Note: This is an approximation as the exact page count depends on
-    the rendering engine.
-    
-    Args:
-        file: A file-like object containing a DOCX document
-        
-    Returns:
-        int: Estimated number of pages in the document
-    
-    Raises:
-        Exception: If there is an error reading the document
-    """
-    if docx is None:
-        raise ImportError("python-docx is required for DOCX processing.")
+
+    if not DOCX_AVAILABLE:
+        logger.warning("python-docx is not available for DOCX page counting. Assuming 1 page.")
+        return 1
     
     try:
         # Reset file pointer to beginning
@@ -118,58 +95,8 @@ def count_docx_pages(file):
         raise
 
 
-# PDF text extraction functions have been removed
-# The system now only counts pages and passes the PDF directly to Gemini API
-
-# def extract_text_from_pdf(file):
-#     """
-#     REMOVED: Text extraction is no longer performed.
-#     PDF files are now sent directly to Gemini API.
-#     """
-#     pass
-
-
-# def extract_text_from_pdf_ocr(file):
-#     """
-#     REMOVED: OCR functionality is no longer used.
-#     PDF files are now sent directly to Gemini API.
-#     """
-#     pass
-
-
-# DOCX processing functions have been removed
-# The system now only supports PDF files
-
-# def extract_text_from_docx(file):
-#     """
-#     REMOVED: DOCX processing is no longer supported.
-#     The system only accepts PDF files now.
-#     """
-#     pass
-
-
-# def extract_text_from_doc(file):
-#     """
-#     REMOVED: DOC processing is no longer supported.
-#     The system only accepts PDF files now.
-#     """
-#     pass
-
-
 def save_document_file(file, user_id, document_type):
-    """
-    Save an uploaded document file to the storage backend.
-    
-    Args:
-        file: The uploaded file object
-        user_id: ID of the user who uploaded the file
-        document_type: Type of document ('resume' or 'job_description')
-        
-    Returns:
-        tuple: (file_path, file_url)
-            - file_path: Path where the file is stored
-            - file_url: URL to access the file
-    """
+
     if not file:
         return None, None
     
@@ -197,24 +124,7 @@ def save_document_file(file, user_id, document_type):
 
 
 def extract_document_text(file):
-    """
-    THIS FUNCTION IS NO LONGER USED FOR RESUME PROCESSING
-    Text extraction is now skipped for PDFs which are sent directly to Gemini API.
-    
-    This function is kept only for compatibility reasons but should not be called
-    for resume processing.
-    
-    Args:
-        file: The document file object
-        
-    Returns:
-        tuple: (placeholder_text, metadata)
-            - placeholder_text: A simple placeholder string
-            - metadata: Dictionary with minimal info
-    
-    Raises:
-        ValueError: If the file type is not PDF
-    """
+
     if not file:
         return "", {}
     
@@ -235,15 +145,7 @@ def extract_document_text(file):
 
 
 def normalize_text(text):
-    """
-    Normalize text to improve processing quality.
-    
-    Args:
-        text: Raw extracted text
-        
-    Returns:
-        str: Normalized text
-    """
+
     if not text:
         return ""
     
@@ -266,15 +168,7 @@ def normalize_text(text):
 
 
 def count_words(text):
-    """
-    Count the number of words in a text.
-    
-    Args:
-        text: The text to count words in
-        
-    Returns:
-        int: Number of words
-    """
+
     if not text:
         return 0
     

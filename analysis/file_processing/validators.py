@@ -1,6 +1,6 @@
 import os
-import magic
 import logging
+import mimetypes  # Added for fallback mechanism
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
@@ -14,10 +14,61 @@ logger = logging.getLogger(__name__)
 MAX_RESUME_SIZE = getattr(settings, 'ANALYSIS_SETTINGS', {}).get('MAX_RESUME_SIZE_MB', 30) * 1024 * 1024
 MAX_RESUME_PAGES = getattr(settings, 'ANALYSIS_SETTINGS', {}).get('MAX_RESUME_PAGES', 5)
 MIN_JD_LENGTH = getattr(settings, 'ANALYSIS_SETTINGS', {}).get('MIN_JD_LENGTH', 1000)
-MAX_JD_LENGTH = getattr(settings, 'ANALYSIS_SETTINGS', {}).get('MAX_JD_LENGTH', 10000)
+MAX_JD_LENGTH: int = getattr(settings, 'ANALYSIS_SETTINGS', {}).get('MAX_JD_LENGTH', 100000)
 SUPPORTED_RESUME_FORMATS = getattr(settings, 'ANALYSIS_SETTINGS', {}).get('SUPPORTED_RESUME_FORMATS', [
     'application/pdf'
 ])
+
+# Try to import magic, but provide a fallback if it's not available
+try:
+    import magic
+    MAGIC_AVAILABLE = True
+    logger.info("python-magic library successfully imported")
+except ImportError:
+    MAGIC_AVAILABLE = False
+    logger.warning("python-magic library not available, using fallback file type detection")
+
+def get_mime_type(file_header, file_name):
+    """
+    Determines the MIME type of a file.
+    
+    Args:
+        file_header: The first few bytes of the file
+        file_name: The name of the file
+        
+    Returns:
+        str: The detected MIME type
+    """
+    if MAGIC_AVAILABLE:
+        try:
+            # Use python-magic if available
+            return magic.from_buffer(file_header, mime=True)
+        except Exception as e:
+            logger.error(f"Error using magic library: {str(e)}. Falling back to extension-based detection.")
+    
+    # Fallback: use Python's built-in mimetypes library
+    mime_type, _ = mimetypes.guess_type(file_name)
+    
+    # Additional checks for common file types
+    if not mime_type:
+        # Check for PDF based on file signature
+        if file_header.startswith(b'%PDF'):
+            mime_type = 'application/pdf'
+        # Check for DOCX (Office Open XML) based on file signature
+        elif file_header.startswith(b'PK\x03\x04'):
+            # This could be any ZIP-based format, but we'll assume it's DOCX if it has the right extension
+            if file_name.lower().endswith('.docx'):
+                mime_type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+            elif file_name.lower().endswith('.xlsx'):
+                mime_type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        # Add more file signature checks as needed
+    
+    if not mime_type:
+        # Default to a generic type if we can't detect it
+        mime_type = 'application/octet-stream'
+        logger.warning(f"Could not determine MIME type for {file_name}, defaulting to {mime_type}")
+    
+    return mime_type
 
 
 def validate_resume_file_type(file):
@@ -37,8 +88,8 @@ def validate_resume_file_type(file):
     file_header = file.read(2048)
     file.seek(0)  # Reset file pointer
     
-    # Use python-magic to determine file type
-    mime_type = magic.from_buffer(file_header, mime=True)
+    # Use our MIME type detection function
+    mime_type = get_mime_type(file_header, file.name)
     
     if mime_type not in SUPPORTED_RESUME_FORMATS:
         raise ValidationError(

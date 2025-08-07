@@ -1,180 +1,352 @@
-# Hire to the Moon Backend
+# HireToTheMoon Backend - AI-Powered Resume Analysis Pipeline
 
-A Django-based backend for the Hire to the Moon platform, which provides AI-powered analysis of resumes and job descriptions.
+## Overview
 
-## Project Overview
+HireToTheMoon is a Django-based AI-powered resume analysis system that employs **Multi-Agent LLM Framework** to provide comprehensive candidate evaluation. The system processes user-uploaded resumes (PDF) and job descriptions through **10 distinct analysis components**, each utilizing specialized prompts to generate structured JSON responses via Google's Gemini 2.5 Flash API.
 
-Hire to the Moon is a platform that uses Gemini LLM to analyze resumes against job descriptions and job descriptions against resumes. The system supports multiple subscription tiers and a credit-based usage model.
+## Current Architecture
 
-### Key Features
+### Core Processing Pipeline
 
-- **User Management**: Custom user model with profile types (Candidate, Employer, Premium)
-- **Subscription System**: Three subscription tiers with different features and limitations
-- **Credit Management**: Credit-based transaction system for analysis operations
-- **LLM Integration**: Integration with Gemini LLM for resume and job description analysis
-- **Payment Processing**: Stripe integration for subscriptions and credit purchases
-- **Security**: JWT authentication, audit logging, and secure API design
+```
+User Input → Document Processing → Multi-Agent Analysis → Results Storage → API Response
+     ↓              ↓                    ↓                    ↓              ↓
+PDF Resume    PDF Extraction      10 Parallel LLM        PostgreSQL    Frontend
+   +          +                   Analysis Tasks          JSON Data     Dashboard
+Job Desc     Job Description           ↓                     ↓              ↓
+                                 Gemini API calls      Structured       User Interface
+                                 (streaming)           Responses
+```
 
-## Installation
+### Technology Stack
+
+- **Backend Framework**: Django 5.2 with Django REST Framework
+- **Database**: PostgreSQL with atomic transactions
+- **LLM Integration**: Google Gemini 2.5 Flash API (streaming responses)
+- **Parallel Processing**: Python ThreadPoolExecutor (up to 10 concurrent threads)
+- **Task Management**: Celery for background processing
+- **Authentication**: JWT-based authentication
+- **File Processing**: PDF extraction and base64 encoding
+
+## Multi-Agent Analysis Framework
+
+### 10 Analysis Components
+
+The system implements a **Multi-Agent Framework** where each component represents a specialized AI agent:
+
+1. **Profile Analysis** - Master overview and candidate summary
+2. **Skills Analysis** - Technical and soft skills evaluation
+3. **Experience Analysis** - Work history and achievements assessment
+4. **Culture Analysis** - Cultural fit and team compatibility
+5. **Performance Analysis** - Job performance prediction
+6. **Education Analysis** - Academic qualifications review
+7. **Salary Analysis** - Compensation and market positioning
+8. **Turnover Analysis** - Retention risk assessment
+9. **Agility Analysis** - Adaptability and learning capacity
+10. **Alignment Analysis** - Overall job-role fit evaluation
+
+### Processing Flow
+
+```mermaid
+graph TD
+    A[User Uploads Resume + Job Description] --> B[Document Validation]
+    B --> C[PDF Processing & Base64 Encoding]
+    C --> D[Create 10 Analysis Records]
+    D --> E[ThreadPoolExecutor Initialization]
+    E --> F[Parallel LLM Processing]
+    
+    F --> G1[Profile Agent]
+    F --> G2[Skills Agent]
+    F --> G3[Experience Agent]
+    F --> G4[Culture Agent]
+    F --> G5[Performance Agent]
+    F --> G6[Education Agent]
+    F --> G7[Salary Agent]
+    F --> G8[Turnover Agent]
+    F --> G9[Agility Agent]
+    F --> G10[Alignment Agent]
+    
+    G1 --> H[Gemini API Call 1]
+    G2 --> I[Gemini API Call 2]
+    G3 --> J[Gemini API Call 3]
+    G4 --> K[Gemini API Call 4]
+    G5 --> L[Gemini API Call 5]
+    G6 --> M[Gemini API Call 6]
+    G7 --> N[Gemini API Call 7]
+    G8 --> O[Gemini API Call 8]
+    G9 --> P[Gemini API Call 9]
+    G10 --> Q[Gemini API Call 10]
+    
+    H --> R[JSON Response 1]
+    I --> S[JSON Response 2]
+    J --> T[JSON Response 3]
+    K --> U[JSON Response 4]
+    L --> V[JSON Response 5]
+    M --> W[JSON Response 6]
+    N --> X[JSON Response 7]
+    O --> Y[JSON Response 8]
+    P --> Z[JSON Response 9]
+    Q --> AA[JSON Response 10]
+    
+    R --> BB[Database Storage]
+    S --> BB
+    T --> BB
+    U --> BB
+    V --> BB
+    W --> BB
+    X --> BB
+    Y --> BB
+    Z --> BB
+    AA --> BB
+    
+    BB --> CC[Frontend API Response]
+```
+
+## Current Performance Bottlenecks
+
+### 🚨 **Critical Issue: 15-Minute Response Delays**
+
+The system currently experiences **significant response delays** due to the following technical bottlenecks:
+
+#### 1. **LLM API Reliability Issues**
+- **Root Cause**: Gemini streaming API occasionally hangs mid-stream (1 out of 10 parallel calls)
+- **Impact**: Random component failures causing 9/10 success rate instead of 10/10
+- **Current Timeout**: 2000 seconds (33 minutes) to handle hanging calls
+- **Manifestation**: Different components hang in different test runs (non-deterministic)
+
+#### 2. **Sequential Processing Delays**
+- **Parallel Processing**: 10 concurrent ThreadPoolExecutor tasks
+- **Individual Component Time**: 1-9 minutes per successful component
+- **Streaming Response Bottleneck**: `for chunk in stream` loop hangs indefinitely when API fails
+- **No Chunk-Level Timeout**: Only as_completed() timeout protection
+
+#### 3. **Database Transaction Overhead**
+- **Atomic Transactions**: Each component uses select_for_update() for race condition prevention
+- **Lock Contention**: 10 parallel database writes with row-level locking
+- **JSON Processing**: Large response parsing and storage (65k+ character responses)
+
+#### 4. **Memory and Resource Constraints**
+- **PDF Processing**: Base64 encoding increases payload size by ~33%
+- **Concurrent API Calls**: 10 simultaneous connections to Gemini API
+- **Response Buffering**: Streaming responses accumulated in memory
+
+### Current Timeout Configuration
+
+```python
+# settings.py
+ANALYSIS_SETTINGS = {
+    'ANALYSIS_TIMEOUT_SECONDS': 2000,  # 33 minutes
+    'TASK_MAX_RETRIES': 3,
+    'TASK_RETRY_DELAY': 5,
+}
+```
+
+## Technical Implementation Details
+
+### Core Files Structure
+
+```
+/analysis/
+├── deep/
+│   ├── parallel_processor.py      # ThreadPoolExecutor orchestration
+│   ├── orchestrator.py            # Individual component processing
+│   ├── prompt_manager.py          # 10 prompt templates management
+│   └── service.py                 # API endpoints
+├── prompt_engineering/
+│   ├── employer_deep_analysis_prompts/
+│   │   ├── employer_profile_prompt.py
+│   │   ├── employer_skills_prompt.py
+│   │   ├── employer_experience_prompt.py
+│   │   ├── employer_culture_prompt.py
+│   │   ├── employer_performance_prompt.py
+│   │   ├── employer_education_prompt.py
+│   │   ├── employer_salary_prompt.py
+│   │   ├── employer_turnover_prompt.py
+│   │   ├── employer_agility_prompt.py
+│   │   └── employer_alignment_prompt.py
+│   └── candidate_deep_analysis_prompts/
+└── models.py                      # Database schema
+```
+
+### Key Implementation Classes
+
+#### 1. **ParallelDeepAnalysisProcessor** (`parallel_processor.py:21`)
+- **Purpose**: Orchestrates 10 parallel LLM analysis tasks
+- **Core Method**: `process_deep_analysis_parallel()` (`parallel_processor.py:75`)
+- **Threading**: `ThreadPoolExecutor(max_workers=10)` (`parallel_processor.py:120`)
+- **Timeout Handling**: `as_completed(timeout=analysis_timeout)` (`parallel_processor.py:157`)
+
+#### 2. **DeepAnalysisOrchestrator** (`orchestrator.py:21`)
+- **Purpose**: Handles individual component processing
+- **Core Method**: `_process_single_analysis()` (`orchestrator.py:95`)
+- **API Integration**: `_call_gemini_ai()` (`orchestrator.py:227`)
+- **Streaming Processing**: `for chunk in stream` (`orchestrator.py:287-293`)
+
+#### 3. **DeepAnalysisPromptManager** (`prompt_manager.py:13`)
+- **Purpose**: Manages 10 specialized prompt templates
+- **Prompt Loading**: Dynamic module import (`prompt_manager.py:85`)
+- **Component Mapping**: `PROMPT_FILE_MAPPING` (`prompt_manager.py:24`)
+
+### Database Schema
+
+```sql
+-- Analysis requests
+CREATE TABLE analysis_analysisrequest (
+    id UUID PRIMARY KEY,
+    user_id INTEGER,
+    resume_pdf_data TEXT,           -- Base64 encoded PDF
+    job_description TEXT,
+    analysis_level VARCHAR(20),
+    status VARCHAR(20),
+    started_at TIMESTAMP,
+    completed_at TIMESTAMP,
+    overall_score FLOAT
+);
+
+-- Individual analysis results
+CREATE TABLE analysis_analysisresult (
+    id UUID PRIMARY KEY,
+    request_id UUID,
+    analysis_type_id INTEGER,
+    result_data JSONB,              -- Structured LLM response
+    score FLOAT,
+    status VARCHAR(20),
+    started_at TIMESTAMP,
+    completed_at TIMESTAMP,
+    error_message TEXT
+);
+```
+
+### API Endpoints
+
+```python
+# Primary Analysis Endpoint
+POST /api/analysis/deep/
+{
+    "resume_file": "base64_encoded_pdf",
+    "job_description": "job_description_text",
+    "analysis_level": "deep",
+    "perspective": "employer"
+}
+
+# Response Structure
+{
+    "request_id": "uuid",
+    "status": "processing|completed|failed",
+    "components": [
+        {
+            "component_type": "profile",
+            "status": "completed",
+            "result_data": {...},
+            "score": 85.5
+        },
+        // ... 9 more components
+    ]
+}
+```
+
+## Current Issues Summary
+
+### 🔥 **Immediate Problems**
+
+1. **Streaming API Reliability**: Gemini API randomly hangs (1/10 calls fail)
+2. **No Chunk-Level Timeout**: Threads hang indefinitely on streaming responses
+3. **Excessive Total Timeout**: 33-minute timeout masks real issues
+4. **Non-Deterministic Failures**: Different components fail in different runs
+
+### 💡 **Root Cause Analysis**
+
+The **15-minute response delays** are primarily caused by:
+
+1. **Gemini Streaming API Instability**: Random mid-stream hangs
+2. **Inadequate Error Handling**: No timeout protection at chunk level
+3. **Thread Blocking**: `for chunk in stream` loop blocks indefinitely
+4. **Resource Contention**: 10 concurrent large payload API calls
+
+### 🚀 **Recommended Solutions**
+
+1. **Implement Chunk-Level Timeouts**: Add timeout protection for individual chunks
+2. **API Call Retry Logic**: Enhanced retry mechanisms with exponential backoff
+3. **Alternative LLM Integration**: Consider Claude 3.5 Sonnet or OpenAI GPT-4
+4. **Response Streaming Optimization**: Implement non-blocking streaming with async/await
+5. **Database Connection Pooling**: Optimize concurrent database operations
+
+## Development Environment Setup
 
 ```bash
-# Clone the repository
-git clone https://github.com/yourusername/hiretothemoonbackend.git
-cd hiretothemoonbackend
-
-# Create and activate a virtual environment
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-
-# Install dependencies
+# Backend setup
+cd "/mnt/c/Users/AI Hero/PycharmProjects/hiretothemoonbackend"
+source .venv/bin/activate
 pip install -r requirements.txt
 
-# Set up environment variables
-cp .env.example .env
-# Edit .env with your settings
-
-# Apply migrations
+# Database migrations
 python manage.py migrate
 
-# Load subscription plans
-python manage.py setup_subscription_plans
+# Create analysis types
+python manage.py create_deep_analysis_types
 
-# Create a superuser
-python manage.py createsuperuser
-
-# Run the development server
+# Run development server
 python manage.py runserver
 ```
 
-## Architecture
+## Configuration
 
-The backend is built using Django and Django REST Framework, with the following components:
-
-### Apps
-
-- **user_accounts**: User model, profiles, and authentication
-- **authentication**: JWT authentication and token management
-- **audit**: Audit logging for security and compliance
-- **subscriptions**: Subscription plans, credit management, and payments
-- **analysis**: Resume and job description analysis with Gemini LLM
-
-### Subscription System
-
-The platform offers three subscription tiers:
-
-1. **Candidate Plan** ($9.99/month):
-   - 15 monthly credits
-   - Access to candidate-focused analyses only
-
-2. **Employer Plan** ($19.99/month):
-   - 25 monthly credits
-   - Access to employer-focused analyses only
-
-3. **Premium Plan** ($29.99/month):
-   - 40 monthly credits
-   - Access to both candidate and employer analyses
-   - Ability to purchase additional credits
-
-For more details, see the [Subscription System Documentation](subscriptions/README.md).
-
-### Analysis Types
-
-The platform offers two types of analyses:
-
-1. **Essential Analysis** (1 credit):
-   - Basic profile analysis
-   - Single API call to Gemini LLM
-
-2. **Deep Analysis** (5 credits):
-   - Comprehensive analysis with 9 components
-   - Multiple parallel API calls to Gemini LLM
-   - Real-time updates via server-sent events
-
-## API Documentation
-
-The API follows RESTful conventions and provides the following endpoints:
-
-### Authentication
-
-- `POST /api/v1/auth/login/` - Log in and get access token
-- `POST /api/v1/auth/token/refresh/` - Refresh access token
-- `POST /api/v1/auth/logout/` - Logout and invalidate token
-
-### User Management
-
-- `POST /api/v1/accounts/register/` - Register a new user
-- `GET /api/v1/profiles/me/` - Get current user's profile
-- `PATCH /api/v1/profiles/me/` - Update current user's profile
-
-### Subscription Management
-
-- `GET /api/v1/subscriptions/plans/` - List available subscription plans
-- `GET /api/v1/subscriptions/me/` - Get current subscription
-- `GET /api/v1/subscriptions/credits/packages/` - List credit packages
-- `POST /api/v1/subscriptions/credits/purchase/` - Purchase credits
-
-### Analysis
-
-- `POST /api/v1/analysis/request/` - Submit resume and job description for analysis
-- `GET /api/v1/analysis/{uuid}/` - Get analysis result
-- `GET /api/v1/analysis/history/` - List analysis history
-
-## Development
-
-### Running Tests
+### Environment Variables
 
 ```bash
-python manage.py test
+# Database
+POSTGRES_HOST=localhost
+POSTGRES_PORT=5432
+POSTGRES_DB=hiretothemoon
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=your_password
+
+# LLM APIs
+GEMINI_API_KEY=your_gemini_api_key
+ANTHROPIC_API_KEY=your_anthropic_api_key
+
+# Django
+SECRET_KEY=your_django_secret_key
+DEBUG=True
 ```
 
-### Code Style
+### Key Settings
 
-The project follows PEP 8 guidelines. Use flake8 and black for code linting and formatting:
+```python
+# Analysis Configuration
+ANALYSIS_SETTINGS = {
+    'ANALYSIS_TIMEOUT_SECONDS': 2000,  # Current: 33 minutes
+    'MAX_RESUME_SIZE_MB': 30,
+    'MAX_RESUME_PAGES': 5,
+    'MIN_JD_LENGTH': 1000,
+    'MAX_JD_LENGTH': 100000,
+}
 
-```bash
-flake8 .
-black .
+# LLM Configuration
+GEMINI_API_KEY = "AIzaSyBndrC9CbuZuMSa2EDuhxg0jAdZUnkzL_E"
 ```
 
-### Stripe Integration
+## Monitoring and Debugging
 
-The platform uses Stripe for payment processing. Key components include:
+### Log Files
 
-1. **Environment Setup**:
-   - Stripe API keys are stored in environment variables in `.env` file
-   - Development/production environment flag controls test/live mode
-
-2. **Customer Management**:
-   - Each user gets a Stripe customer ID stored in the database
-   - The `StripeCustomerService` handles creating and retrieving customers
-
-3. **Subscription Plans**:
-   - Candidate Plan: $9.99/month (15 credits)
-   - Employer Plan: $19.99/month (25 credits)
-   - Premium Plan: $29.99/month (40 credits)
-
-4. **One-time Credit Packages**:
-   - Small Package: 10 credits for $9.99
-   - Medium Package: 25 credits for $22.99
-   - Large Package: 50 credits for $39.99
-
-5. **Webhook Processing**:
-   - Local development uses Stripe CLI for webhook forwarding
-   - Production uses verified Stripe webhook signatures
-
-For local development with Stripe:
-
-```bash
-# Install Stripe CLI (https://stripe.com/docs/stripe-cli)
-stripe login
-
-# Listen for webhook events
-stripe listen --forward-to localhost:8000/api/v1/payments/webhook/
-
-# Trigger test events
-stripe trigger payment_intent.succeeded
+```
+/logs/
+├── analysis.log        # Analysis processing logs
+├── celery.log         # Background task logs
+├── django.log         # General application logs
+└── security.log       # Security-related logs
 ```
 
-## License
+### Key Metrics
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+- **Success Rate**: Currently 90% (9/10 components complete)
+- **Average Response Time**: 1-15 minutes per component
+- **Database Performance**: 10 concurrent atomic transactions
+- **Memory Usage**: High due to PDF base64 encoding and large JSON responses
+
+---
+
+**Last Updated**: January 2025  
+**Version**: 1.0.0  
+**Status**: 🔥 **Critical Performance Issues - Immediate Attention Required**

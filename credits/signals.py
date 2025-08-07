@@ -59,54 +59,59 @@ def update_credit_balance(sender, instance, created, **kwargs):
                 credit_balance.purchased_credits_total += instance.amount
         
         elif instance.transaction_type == 'reservation':
-            # Reserving credits
+            # Reserving credits - use abs() since reservation amounts are stored as negative
             if instance.credit_source == 'subscription':
-                credit_balance.subscription_credits_reserved += instance.amount
+                credit_balance.subscription_credits_reserved += abs(instance.amount)
             elif instance.credit_source == 'purchased':
-                credit_balance.purchased_credits_reserved += instance.amount
+                credit_balance.purchased_credits_reserved += abs(instance.amount)
             elif instance.credit_source == 'mixed':
                 # Details should contain the breakdown
                 details = instance.details or {}
                 subscription_amount = details.get('subscription_amount', 0)
                 purchased_amount = details.get('purchased_amount', 0)
                 
-                credit_balance.subscription_credits_reserved += subscription_amount
-                credit_balance.purchased_credits_reserved += purchased_amount
+                # Ensure we're adding positive values to the reserved counts
+                credit_balance.subscription_credits_reserved += abs(subscription_amount)
+                credit_balance.purchased_credits_reserved += abs(purchased_amount)
         
         elif instance.transaction_type == 'consumption':
             # Consuming credits (converting reserved to used)
             if instance.credit_source == 'subscription':
-                credit_balance.subscription_credits_reserved -= instance.amount
-                credit_balance.subscription_credits_used += instance.amount
+                # For consumption, amount is positive but we need to decrease reserved
+                credit_balance.subscription_credits_reserved -= abs(instance.amount)
+                credit_balance.subscription_credits_used += abs(instance.amount)
             elif instance.credit_source == 'purchased':
-                credit_balance.purchased_credits_reserved -= instance.amount
-                credit_balance.purchased_credits_used += instance.amount
+                credit_balance.purchased_credits_reserved -= abs(instance.amount)
+                credit_balance.purchased_credits_used += abs(instance.amount)
             elif instance.credit_source == 'mixed':
                 # Details should contain the breakdown
                 details = instance.details or {}
                 subscription_amount = details.get('subscription_amount', 0)
                 purchased_amount = details.get('purchased_amount', 0)
                 
-                credit_balance.subscription_credits_reserved -= subscription_amount
-                credit_balance.subscription_credits_used += subscription_amount
+                # Ensure we're using positive values
+                credit_balance.subscription_credits_reserved -= abs(subscription_amount)
+                credit_balance.subscription_credits_used += abs(subscription_amount)
                 
-                credit_balance.purchased_credits_reserved -= purchased_amount
-                credit_balance.purchased_credits_used += purchased_amount
+                credit_balance.purchased_credits_reserved -= abs(purchased_amount)
+                credit_balance.purchased_credits_used += abs(purchased_amount)
         
         elif instance.transaction_type == 'refund':
             # Refunding credits (removing from reserved)
             if instance.credit_source == 'subscription':
-                credit_balance.subscription_credits_reserved -= instance.amount
+                # For refunds, amount is positive and we're reducing the reserved amount
+                credit_balance.subscription_credits_reserved -= abs(instance.amount)
             elif instance.credit_source == 'purchased':
-                credit_balance.purchased_credits_reserved -= instance.amount
+                credit_balance.purchased_credits_reserved -= abs(instance.amount)
             elif instance.credit_source == 'mixed':
                 # Details should contain the breakdown
                 details = instance.details or {}
                 subscription_amount = details.get('subscription_amount', 0)
                 purchased_amount = details.get('purchased_amount', 0)
                 
-                credit_balance.subscription_credits_reserved -= subscription_amount
-                credit_balance.purchased_credits_reserved -= purchased_amount
+                # Ensure we're using positive values for subtraction
+                credit_balance.subscription_credits_reserved -= abs(subscription_amount)
+                credit_balance.purchased_credits_reserved -= abs(purchased_amount)
         
         elif instance.transaction_type == 'expiration':
             # Expiring credits (removing from total)

@@ -15,6 +15,19 @@ app.config_from_object('django.conf:settings', namespace='CELERY')
 # Load task modules from all registered Django app configs.
 app.autodiscover_tasks()
 
+# Import essential analysis tasks after Django is ready
+def import_essential_tasks():
+    try:
+        from analysis.essential.task import process_essential_analysis
+        print(f"✅ Imported essential analysis task: {process_essential_analysis.name}")
+        return True
+    except Exception as e:
+        print(f"❌ Failed to import essential analysis task: {e}")
+        return False
+
+# Register the import function to be called when worker starts
+app.autodiscover_tasks(['analysis.essential'])
+
 # Default queue for all tasks
 app.conf.task_default_queue = 'default'
 
@@ -32,10 +45,6 @@ app.conf.task_queues = {
         'exchange': 'essential_analysis',
         'routing_key': 'essential_analysis',
     },
-    'deep_analysis': {
-        'exchange': 'deep_analysis',
-        'routing_key': 'deep_analysis',
-    },
     'email': {
         'exchange': 'email',
         'routing_key': 'email',
@@ -48,10 +57,12 @@ app.conf.task_queues = {
 
 # Configure task routes (mapping tasks to queues)
 app.conf.task_routes = {
+    # Essential Analysis tasks
+    'analysis.essential.task.process_essential_analysis': {'queue': 'essential_analysis'},
+    
     # Analysis tasks
     'analysis.tasks.*': {'queue': 'analysis'},
     'analysis.tasks.essential_analysis.*': {'queue': 'essential_analysis'},
-    'analysis.tasks.deep_analysis.*': {'queue': 'deep_analysis'},
     
     # Email tasks
     'user_accounts.tasks.send_*': {'queue': 'email'},
@@ -66,9 +77,8 @@ app.conf.task_serializer = 'json'
 app.conf.result_serializer = 'json'
 app.conf.accept_content = ['json']
 
-# Task result backend settings
-app.conf.result_backend = 'redis://localhost:6379/1'
-app.conf.result_expires = 60 * 60 * 24  # Results expire after 24 hours
+# Task result backend settings are loaded from settings.py
+# Using django-db for both broker and result backend
 
 # Task execution settings
 app.conf.task_acks_late = True  # Tasks are acknowledged after the task is executed

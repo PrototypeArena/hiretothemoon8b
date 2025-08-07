@@ -2,8 +2,10 @@
 from django.urls import path
 from .views import (
     RegisterView, VerifyEmailView, ResendVerificationView, AcceptTermsView, 
-    MeView, ProfileView, AvatarUploadView, CandidateProfileView, EmployerProfileView,
     UpdateEmailView, VerifyEmailChangeView
+)
+from .profile_views import (
+    MeView, ProfileView, AvatarUploadView, CandidateProfileView, EmployerProfileView
 )
 
 urlpatterns = [

@@ -21,6 +21,8 @@ class AuthToken(models.Model):
             ('EmailChange', 'EmailChange')
         ]
     )
+    # IMPORTANT: Always explicitly set this field (even to None) in AuthToken.objects.create() calls
+    # Otherwise, Django ORM can cause "column details does not exist" errors when the field is added via migration
     details = models.JSONField(null=True, blank=True)
     is_used = models.BooleanField(default=False)
     used_at = models.DateTimeField(null=True, blank=True)

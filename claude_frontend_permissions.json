@@ -1,0 +1,99 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(*)",
+      "Read(*)",
+      "Write(*)",
+      "Edit(*)",
+      "MultiEdit(*)",
+      "LS(*)",
+      "Glob(*)",
+      "Grep(*)",
+      "Task(*)",
+      "WebFetch(*)",
+      "WebSearch(*)",
+      "TodoRead",
+      "TodoWrite(*)",
+      "NotebookRead(*)",
+      "NotebookEdit(*)"
+    ],
+    "deny": []
+  },
+  "env": {
+    "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+    "NODE_ENV": "development",
+    "ANGULAR_CLI_ANALYTICS": "false"
+  },
+  "project": {
+    "name": "HireToTheMoon Frontend",
+    "type": "angular",
+    "root": "/mnt/c/Users/AI Hero/WebstormProjects/prototype_arena/production/01062025/hiretothemoon",
+    "build": {
+      "command": "ng build",
+      "output": "dist/"
+    },
+    "serve": {
+      "command": "ng serve",
+      "port": 4200
+    },
+    "test": {
+      "command": "ng test",
+      "coverage": "ng test --code-coverage"
+    },
+    "lint": {
+      "command": "ng lint"
+    }
+  },
+  "tools": {
+    "bash": {
+      "allowed_commands": [
+        "ng *",
+        "npm *",
+        "yarn *",
+        "node *",
+        "ls *",
+        "cd *",
+        "mkdir *",
+        "cp *",
+        "mv *",
+        "rm *",
+        "find *",
+        "grep *",
+        "cat *",
+        "head *",
+        "tail *",
+        "pwd",
+        "which *",
+        "git *"
+      ]
+    },
+    "file_operations": {
+      "allowed_paths": [
+        "/mnt/c/Users/AI Hero/WebstormProjects/prototype_arena/production/01062025/hiretothemoon/**/*",
+        "src/**/*",
+        "dist/**/*",
+        "node_modules/**/*",
+        ".angular/**/*",
+        "angular.json",
+        "package.json",
+        "tsconfig.json",
+        "tsconfig.app.json",
+        "tsconfig.spec.json",
+        ".gitignore",
+        "README.md"
+      ]
+    }
+  },
+  "security": {
+    "allow_network_access": true,
+    "allow_file_system_access": true,
+    "allow_process_execution": true,
+    "allow_environment_modification": true
+  },
+  "features": {
+    "auto_save": true,
+    "real_time_collaboration": false,
+    "backup_on_change": true,
+    "version_control_integration": true
+  }
+}

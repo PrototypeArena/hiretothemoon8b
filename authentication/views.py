@@ -75,7 +75,14 @@ class LoginView(APIView):
             access_token = str(refresh.access_token)
             refresh_token = str(refresh)
 
-            # Store refresh token in database
+            # First, invalidate any existing unused refresh tokens for this user
+            AuthToken.objects.filter(
+                user=user,
+                token_type='Refresh',
+                is_used=False
+            ).update(is_used=True, used_at=timezone.now())
+            
+            # Then store the new refresh token in database
             expires_at = timezone.now() + timedelta(days=7)  # 7 days expiration
             AuthToken.objects.create(
                 user=user,
@@ -83,7 +90,8 @@ class LoginView(APIView):
                 expires_at=expires_at,
                 token_type='Refresh',
                 client_ip=request.META.get('REMOTE_ADDR'),
-                user_agent=request.META.get('HTTP_USER_AGENT')
+                user_agent=request.META.get('HTTP_USER_AGENT'),
+                details=None  # Explicitly set to None to avoid DB errors
             )
 
             # Create audit log
@@ -212,7 +220,8 @@ class TokenRefreshView(APIView):
                     expires_at=expires_at,
                     token_type='Refresh',
                     client_ip=request.META.get('REMOTE_ADDR'),
-                    user_agent=request.META.get('HTTP_USER_AGENT')
+                    user_agent=request.META.get('HTTP_USER_AGENT'),
+                    details=None  # Explicitly set to None to avoid DB errors
                 )
                 
                 # Create audit log
@@ -415,7 +424,8 @@ class ForgotPasswordView(APIView):
                 expires_at=expires_at,
                 token_type='Reset',
                 client_ip=request.META.get('REMOTE_ADDR'),
-                user_agent=request.META.get('HTTP_USER_AGENT')
+                user_agent=request.META.get('HTTP_USER_AGENT'),
+                details=None  # Explicitly set to None to avoid DB errors
             )
             
             # Create audit log

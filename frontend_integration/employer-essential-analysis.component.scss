@@ -1,0 +1,318 @@
+// Component Styles for Employer Essential Analysis
+
+.analysis-header {
+  margin-bottom: 2rem;
+  
+  .header-actions {
+    display: flex;
+    gap: 0.5rem;
+    
+    @media (max-width: 768px) {
+      flex-direction: column;
+      width: 100%;
+      
+      .btn {
+        margin-right: 0 !important;
+        margin-bottom: 0.5rem;
+      }
+    }
+  }
+  
+  @media (max-width: 768px) {
+    .d-flex {
+      flex-direction: column;
+      align-items: flex-start !important;
+      gap: 1rem;
+    }
+  }
+}
+
+// Score Display
+.score-display {
+  .score-circle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+    position: relative;
+    
+    .score-number {
+      font-size: 2.5rem;
+      font-weight: bold;
+    }
+    
+    .score-max {
+      font-size: 1rem;
+      opacity: 0.8;
+      margin-left: 0.25rem;
+    }
+  }
+}
+
+// Profile Details
+.profile-overview {
+  .detail-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.75rem 0;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+    
+    &:last-child {
+      border-bottom: none;
+    }
+    
+    .detail-label {
+      font-weight: 600;
+      color: #495057;
+      margin-bottom: 0;
+    }
+    
+    .detail-value {
+      color: #212529;
+      font-weight: 500;
+    }
+  }
+}
+
+// Skills Grid
+.skills-grid {
+  .skill-item {
+    padding: 1rem;
+    border: 1px solid rgba(0, 0, 0, 0.1);
+    border-radius: 8px;
+    background: #f8f9fa;
+    
+    .skill-name {
+      font-weight: 600;
+      color: #495057;
+    }
+    
+    .skill-badges {
+      display: flex;
+      gap: 0.25rem;
+    }
+    
+    .progress {
+      margin: 0.5rem 0;
+      
+      .progress-bar {
+        background: linear-gradient(90deg, #28a745 0%, #20c997 100%);
+        transition: width 0.6s ease;
+      }
+    }
+  }
+}
+
+// Badge Styles
+.badge {
+  &.badge-success {
+    background-color: #28a745;
+  }
+  
+  &.badge-info {
+    background-color: #17a2b8;
+  }
+  
+  &.badge-warning {
+    background-color: #ffc107;
+    color: #212529;
+  }
+  
+  &.badge-secondary {
+    background-color: #6c757d;
+  }
+  
+  &.badge-danger {
+    background-color: #dc3545;
+  }
+}
+
+// Chart Container
+.chart-container {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed #dee2e6;
+  border-radius: 8px;
+  background: #f8f9fa;
+  
+  &:hover {
+    border-color: #adb5bd;
+  }
+}
+
+// Analysis Results Cards
+.analysis-results {
+  .card {
+    border: none;
+    box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075);
+    border-radius: 12px;
+    
+    .card-header {
+      background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+      border-bottom: 1px solid rgba(0, 0, 0, 0.125);
+      border-radius: 12px 12px 0 0;
+      
+      .card-title {
+        color: #495057;
+        font-weight: 600;
+        
+        i {
+          color: #6c757d;
+        }
+      }
+    }
+    
+    .card-body {
+      padding: 1.5rem;
+    }
+  }
+}
+
+// Progress Bar Animation
+.progress {
+  overflow: hidden;
+  border-radius: 4px;
+  
+  .progress-bar {
+    transition: width 0.6s ease;
+    
+    &.progress-bar-animated {
+      animation: progress-bar-stripes 1s linear infinite;
+    }
+  }
+}
+
+@keyframes progress-bar-stripes {
+  0% {
+    background-position: 1rem 0;
+  }
+  100% {
+    background-position: 0 0;
+  }
+}
+
+// List Styles
+ul.list-unstyled {
+  li {
+    padding: 0.25rem 0;
+    display: flex;
+    align-items: flex-start;
+    
+    i {
+      margin-top: 0.125rem;
+      flex-shrink: 0;
+    }
+  }
+}
+
+// Loading and Error States
+.spinner-border {
+  width: 3rem;
+  height: 3rem;
+}
+
+.alert {
+  border-radius: 8px;
+  border: none;
+  
+  &.alert-danger {
+    background-color: #f8d7da;
+    color: #721c24;
+  }
+}
+
+// Empty State
+.text-center {
+  &.py-5 {
+    padding: 3rem 1rem !important;
+    
+    .fa-inbox,
+    .fa-chart-radar,
+    .fa-chart-bar {
+      opacity: 0.5;
+    }
+  }
+}
+
+// Debug Panel
+pre {
+  max-height: 400px;
+  overflow-y: auto;
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+// Responsive Design
+@media (max-width: 992px) {
+  .analysis-results {
+    .row {
+      .col-lg-6 {
+        margin-bottom: 1rem;
+      }
+    }
+  }
+  
+  .score-display .score-circle {
+    width: 100px;
+    height: 100px;
+    
+    .score-number {
+      font-size: 2rem;
+    }
+  }
+}
+
+@media (max-width: 768px) {
+  .analysis-results {
+    .card-body {
+      padding: 1rem;
+    }
+  }
+  
+  .skills-grid {
+    .skill-item {
+      padding: 0.75rem;
+    }
+  }
+  
+  .profile-overview {
+    .detail-item {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.25rem;
+    }
+  }
+}
+
+// Loading Overlay
+.loading-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(255, 255, 255, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  border-radius: 8px;
+}
+
+// Status Badge Enhancements
+.badge {
+  padding: 0.375rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  
+  &:not(:last-child) {
+    margin-right: 0.25rem;
+  }
+}

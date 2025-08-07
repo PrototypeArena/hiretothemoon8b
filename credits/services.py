@@ -35,7 +35,7 @@ class CreditService:
         transaction = CreditTransaction.objects.create(
             user=user,
             transaction_type='allocation',
-            source='subscription',
+            credit_source='subscription',
             amount=amount,
             subscription=subscription,
             description=description or f"Monthly subscription credit allocation of {amount} credits"
@@ -64,10 +64,10 @@ class CreditService:
         transaction = CreditTransaction.objects.create(
             user=user,
             transaction_type='allocation',
-            source='purchase',
+            credit_source='purchased',
             amount=amount,
-            purchase=purchase,
-            description=description or f"Purchase of {amount} credits"
+            description=description or f"Purchase of {amount} credits",
+            reference_id=purchase.id if purchase else None
         )
         
         # CreditBalance will be updated via signals
@@ -75,25 +75,44 @@ class CreditService:
     
     @staticmethod
     @with_user_credit_lock(timeout=10, max_retries=5)  # Apply locking to prevent race conditions
-    def reserve_credits(user, amount, analysis_type, analysis_id=None, description=None, 
-                       expires_at=None):
+    def reserve_credits(user=None, amount=None, analysis_type=None, analysis_id=None, 
+                       expires_at=None, reservation_id=None):
         """
-        Reserve credits for an upcoming operation.
+        Reserve credits for an upcoming operation or update an existing reservation.
         
         Args:
-            user: The user reserving credits
-            amount: Number of credits to reserve
-            analysis_type: Type of analysis being performed
+            user: The user reserving credits (required for new reservations)
+            amount: Number of credits to reserve (required for new reservations)
+            analysis_type: Type of analysis being performed (required for new reservations)
             analysis_id: Optional ID of the analysis
-            description: Optional description of the reservation
             expires_at: Optional expiration time for the reservation
+            reservation_id: ID of an existing reservation to update (for updating only)
             
         Returns:
-            CreditReservation: The created reservation or None if insufficient credits
+            CreditReservation: The created or updated reservation
             
         Raises:
-            ValueError: If user doesn't have enough credits
+            ValueError: If user doesn't have enough credits or reservation not found
         """
+        # Check if we're updating an existing reservation
+        if reservation_id:
+            try:
+                reservation = CreditReservation.objects.get(id=reservation_id, status='active')
+                
+                # Update the analysis_id if provided
+                if analysis_id:
+                    reservation.analysis_id = analysis_id
+                    reservation.save(update_fields=['analysis_id'])
+                
+                return reservation
+                
+            except CreditReservation.DoesNotExist:
+                raise ValueError(f"No active reservation found with ID {reservation_id}")
+        
+        # We're creating a new reservation
+        if not user or not amount or not analysis_type:
+            raise ValueError("User, amount, and analysis_type are required for creating a new reservation")
+            
         from .utils import check_credit_requirements
         
         # Check if user has enough credits and get credit breakdown
@@ -121,7 +140,7 @@ class CreditService:
             expiry_minutes = getattr(settings, 'CREDIT_SETTINGS', {}).get('RESERVATION_EXPIRY_MINUTES', 30)
             expires_at = timezone.now() + timedelta(minutes=expiry_minutes)
             
-        # First, create the reservation
+        # Create the reservation
         reservation = CreditReservation.objects.create(
             user=user,
             subscription=subscription,
@@ -130,9 +149,8 @@ class CreditService:
             subscription_credits=subscription_credits,
             purchased_credits=purchased_credits,
             total_credits=amount,
-            status='pending',
-            expires_at=expires_at,
-            description=description or f"Reservation for {analysis_type}"
+            status='active',
+            expires_at=expires_at
         )
         
         # Determine transaction source based on credit usage
@@ -156,7 +174,6 @@ class CreditService:
             transaction_type='reservation',
             credit_source=source,
             amount=-amount,  # Negative amount to decrease available credits
-            reservation=reservation,
             description=f"Credit reservation for {analysis_type}",
             details=details,
             reference_id=reservation.id
@@ -183,12 +200,12 @@ class CreditService:
             CreditTransaction: The created transaction
             
         Raises:
-            ValueError: If reservation doesn't exist or isn't in pending status
+            ValueError: If reservation doesn't exist or isn't in active status
         """
         try:
-            reservation = CreditReservation.objects.get(id=reservation_id, status='pending')
+            reservation = CreditReservation.objects.get(id=reservation_id, status='active')
         except CreditReservation.DoesNotExist:
-            raise ValueError(f"No pending reservation found with ID {reservation_id}")
+            raise ValueError(f"No active reservation found with ID {reservation_id}")
         
         # Update reservation
         reservation.status = 'completed'
@@ -201,10 +218,10 @@ class CreditService:
         transaction = CreditTransaction.objects.create(
             user=reservation.user,
             transaction_type='consumption',
-            source='analysis',
+            credit_source='mixed',  # Using 'mixed' as a fallback for analysis operations
             amount=0,  # Zero-sum transaction since credits were already deducted
-            reservation=reservation,
-            description=description or f"Credits consumed for {reservation.analysis_type}"
+            description=description or f"Credits consumed for {reservation.analysis_type}",
+            reference_id=reservation.id
         )
         
         return transaction
@@ -220,32 +237,53 @@ class CreditService:
             reason: Optional reason for the refund
             
         Returns:
-            CreditTransaction: The created transaction
+            CreditTransaction: The created transaction or None if reservation not found
             
         Raises:
-            ValueError: If reservation doesn't exist or isn't in pending status
+            ValueError: If reservation doesn't exist or isn't in active status
         """
+        # Add extra safeguards around reservation retrieval
         try:
-            reservation = CreditReservation.objects.get(id=reservation_id, status='pending')
-        except CreditReservation.DoesNotExist:
-            raise ValueError(f"No pending reservation found with ID {reservation_id}")
-        
-        # Update reservation
-        reservation.status = 'refunded'
-        reservation.completed_at = timezone.now()
-        reservation.save()
-        
-        # Create refund transaction
-        transaction = CreditTransaction.objects.create(
-            user=reservation.user,
-            transaction_type='refund',
-            source='analysis',
-            amount=reservation.amount,  # Positive amount to increase available credits
-            reservation=reservation,
-            description=reason or f"Refund of reservation for {reservation.analysis_type}"
-        )
-        
-        return transaction
+            # Check if reservation exists
+            try:
+                reservation = CreditReservation.objects.get(id=reservation_id)
+            except CreditReservation.DoesNotExist:
+                # Log the missing reservation but don't raise an exception - this
+                # could happen in error handling paths when the reservation wasn't created
+                import logging
+                logger = logging.getLogger(__name__)
+                logger.warning(f"Attempted to refund non-existent reservation with ID {reservation_id}")
+                return None
+                
+            # Check if reservation is in a state that can be refunded
+            if reservation.status != 'active':
+                # If it's already refunded or completed, just return
+                if reservation.status in ['refunded', 'completed', 'expired']:
+                    return None
+                    
+            # Update reservation
+            reservation.status = 'refunded'
+            reservation.completed_at = timezone.now()
+            reservation.save()
+            
+            # Create refund transaction
+            transaction = CreditTransaction.objects.create(
+                user=reservation.user,
+                transaction_type='refund',
+                credit_source='mixed',  # Using 'mixed' as a fallback for analysis operations
+                amount=abs(reservation.total_credits),  # Use positive amount with abs() to be safe
+                description=reason or f"Refund of reservation for {reservation.analysis_type}",
+                reference_id=reservation.id
+            )
+            
+            return transaction
+            
+        except Exception as e:
+            # Log any errors but don't let them propagate to avoid breaking error handling paths
+            import logging
+            logger = logging.getLogger(__name__)
+            logger.error(f"Error refunding reservation {reservation_id}: {str(e)}", exc_info=True)
+            return None
     
     @staticmethod
     @transaction.atomic
@@ -260,12 +298,12 @@ class CreditService:
             CreditTransaction: The created transaction
             
         Raises:
-            ValueError: If reservation doesn't exist or isn't in pending status
+            ValueError: If reservation doesn't exist or isn't in active status
         """
         try:
-            reservation = CreditReservation.objects.get(id=reservation_id, status='pending')
+            reservation = CreditReservation.objects.get(id=reservation_id, status='active')
         except CreditReservation.DoesNotExist:
-            raise ValueError(f"No pending reservation found with ID {reservation_id}")
+            raise ValueError(f"No active reservation found with ID {reservation_id}")
         
         # Update reservation
         reservation.status = 'expired'
@@ -276,10 +314,10 @@ class CreditService:
         transaction = CreditTransaction.objects.create(
             user=reservation.user,
             transaction_type='refund',
-            source='expiration',
-            amount=reservation.amount,  # Positive amount to increase available credits
-            reservation=reservation,
-            description=f"Automatic refund of expired reservation for {reservation.analysis_type}"
+            credit_source='mixed',  # Using 'mixed' as a fallback for expired reservations
+            amount=reservation.total_credits,  # Positive amount to increase available credits
+            description=f"Automatic refund of expired reservation for {reservation.analysis_type}",
+            reference_id=reservation.id
         )
         
         return transaction
@@ -305,7 +343,7 @@ class CreditService:
         transaction = CreditTransaction.objects.create(
             user=user,
             transaction_type='adjustment',
-            source='admin',
+            credit_source='mixed',  # Using 'mixed' as a fallback for admin adjustments
             amount=amount,
             description=f"Manual adjustment{admin_info}: {reason}"
         )
@@ -323,7 +361,7 @@ class CreditService:
         """
         now = timezone.now()
         expired_reservations = CreditReservation.objects.filter(
-            status='pending',
+            status='active',
             expires_at__lt=now
         )
         
@@ -364,7 +402,7 @@ class CreditService:
             CreditTransaction.objects.create(
                 user=user,
                 transaction_type='expiration',
-                source='subscription',
+                credit_source='subscription',
                 amount=-leftover_credits,
                 subscription=subscription,
                 description=f"Expiration of {leftover_credits} unused subscription credits from previous period"

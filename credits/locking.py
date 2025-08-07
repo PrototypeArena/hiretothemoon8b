@@ -1,6 +1,7 @@
 import time
 import logging
 from functools import wraps
+from contextlib import contextmanager
 from django.core.cache import cache
 from django.db import transaction
 
@@ -11,6 +12,7 @@ class CreditLockException(Exception):
     pass
 
 
+@contextmanager
 def user_credit_lock(user_id, lock_name="credits", timeout=5, max_retries=3, retry_delay=0.2):
     """
     Context manager to acquire a lock for credit operations for a specific user.
@@ -29,6 +31,7 @@ def user_credit_lock(user_id, lock_name="credits", timeout=5, max_retries=3, ret
         CreditLockException: If lock couldn't be acquired after retries
     """
     lock_id = f"credit_lock:{lock_name}:{user_id}"
+    acquired = False
     
     # Try to acquire the lock
     for attempt in range(max_retries):
@@ -41,14 +44,30 @@ def user_credit_lock(user_id, lock_name="credits", timeout=5, max_retries=3, ret
             time.sleep(retry_delay)
     
     if not acquired:
-        raise CreditLockException(f"Could not acquire lock for user {user_id} after {max_retries} attempts")
+        # Handle Redis connection issues gracefully
+        try:
+            # Check if Redis is available by performing a simple operation
+            cache.get('test_redis_connection')
+            # If we get here, Redis is available but we couldn't acquire the lock
+            raise CreditLockException(f"Could not acquire lock for user {user_id} after {max_retries} attempts")
+        except Exception as e:
+            logger.warning(f"Redis connection error in user_credit_lock: {str(e)}")
+            # Redis is not available, proceed without locking
+            logger.warning(f"Proceeding without lock for user {user_id} due to Redis unavailability")
+            acquired = True
     
     try:
-        # Lock acquired
+        # Lock acquired (or skipped due to Redis unavailability)
         yield True
     finally:
-        # Release the lock
-        cache.delete(lock_id)
+        # Release the lock if we acquired it and Redis is available
+        if acquired:
+            try:
+                cache.delete(lock_id)
+            except Exception as e:
+                # If Redis is down, we can't delete the lock, but that's okay
+                logger.warning(f"Could not release lock for user {user_id}: {str(e)}")
+                pass
 
 
 def with_user_credit_lock(timeout=5, max_retries=3, retry_delay=0.2):
@@ -82,7 +101,12 @@ def with_user_credit_lock(timeout=5, max_retries=3, retry_delay=0.2):
                     reservation = CreditReservation.objects.get(id=kwargs['reservation_id'])
                     user_id = reservation.user_id
                 except CreditReservation.DoesNotExist:
-                    pass
+                    # Special case for non-existent reservations during error handling
+                    # Let's still proceed with a fallback locking mechanism
+                    if func.__name__ == 'refund_reservation':
+                        user_id = 'refund_fallback'
+                    else:
+                        pass
             
             if user_id is None:
                 raise ValueError("Could not determine user_id from function arguments")
